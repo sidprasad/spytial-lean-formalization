@@ -49,6 +49,7 @@ All proofs are kernel-checked by `lake build`. The default targets contain no `s
 **Constraint contradictions:**
 - `opposite_orientation_unsat` — left + right = ∅
 - `opposite_vertical_unsat` — above + below = ∅
+- `size_hide_unsat`, `orientation_hide_unsat`, `align_hide_unsat` — `size`, `orientation` or `align` on an atom, together with `hideatom` on the same atom = ∅ (records the current semantics: these constraints require their atoms to be drawn)
 
 **Counterfactual diagrams (`Counterfactuals.lean`)**
 
