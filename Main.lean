@@ -1011,6 +1011,77 @@ theorem opposite_vertical_unsat (P : Program) (X : Selector₂)
   exact above_asymm (le_of_lt hh_b) (le_of_lt hh_a) hAb hBe
 
 --------------------------------------------------------------------------------
+-- Hiding an atom that another constraint selects
+--------------------------------------------------------------------------------
+
+/-- A selector of `lift₁` only holds if every selected atom is drawn. -/
+lemma lift₁_visible {R : Realization} {S : Selector₁} {P : Box → Prop}
+    (h : lift₁ R S P) {a : Atom} (ha : a ∈ S) : ∃ b, R a = some b :=
+  let ⟨b, hb, _⟩ := h ha
+  ⟨b, hb⟩
+
+/-- `lift₂` only holds if both atoms of every selected pair are drawn. -/
+lemma lift₂_visible {R : Realization} {X : Selector₂} {P : Box → Box → Prop}
+    (h : lift₂ R X P) {a b : Atom} (hab : (a, b) ∈ X) :
+    (∃ ba, R a = some ba) ∧ ∃ bb, R b = some bb :=
+  let ⟨ba, bb, hba, hbb, _⟩ := h hab
+  ⟨⟨ba, hba⟩, ⟨bb, hbb⟩⟩
+
+/-- An atom hidden by `hideatom` is not drawn. -/
+lemma hidden_not_visible {R : Realization} {S : Selector₁} (hH : sat_hide R S)
+    {a : Atom} (ha : a ∈ S) : ¬ ∃ b, R a = some b :=
+  fun ⟨b, hb⟩ => by rw [hH a ha] at hb; cases hb
+
+/-- Requiring a size on an atom and hiding the same atom is unsatisfiable:
+    `size` requires the atom to have a box, `hideatom` requires that it has none.
+    This records the current semantics. -/
+theorem size_hide_unsat (P : Program) (w h : PosRat) (S : Selector₁)
+    (hA : ⟨.size w h S, .always⟩ ∈ P)
+    (hB : ⟨.hideatom S, .always⟩ ∈ P)
+    (hNE : S.Nonempty) :
+    denotes P = ∅ := by
+  apply unsat_empty
+  intro R _ hSat
+  have hSize : sat_size R w h S := hSat _ hA
+  have hHide : sat_hide R S := hSat _ hB
+  obtain ⟨a, ha⟩ := hNE
+  exact hidden_not_visible hHide ha (lift₁_visible hSize ha)
+
+/-- An orientation constraint on a pair, and `hideatom` on either atom of the
+    pair, are unsatisfiable together. This records the current semantics. -/
+theorem orientation_hide_unsat (P : Program) (X : Selector₂) (d : Direction)
+    (S : Selector₁) {a b : Atom} (hab : (a, b) ∈ X) (hS : a ∈ S ∨ b ∈ S)
+    (hA : ⟨.orientation X d, .always⟩ ∈ P)
+    (hB : ⟨.hideatom S, .always⟩ ∈ P) :
+    denotes P = ∅ := by
+  apply unsat_empty
+  intro R _ hSat
+  have hOri : sat_orientation R X d := hSat _ hA
+  have hHide : sat_hide R S := hSat _ hB
+  have hVis : (∃ ba, R a = some ba) ∧ ∃ bb, R b = some bb := by
+    cases d <;> simp only [sat_orientation] at hOri <;> exact lift₂_visible hOri hab
+  rcases hS with ha | hb
+  · exact hidden_not_visible hHide ha hVis.1
+  · exact hidden_not_visible hHide hb hVis.2
+
+/-- An alignment constraint on a pair, and `hideatom` on either atom of the
+    pair, are unsatisfiable together. This records the current semantics. -/
+theorem align_hide_unsat (P : Program) (X : Selector₂) (e : AlignDir)
+    (S : Selector₁) {a b : Atom} (hab : (a, b) ∈ X) (hS : a ∈ S ∨ b ∈ S)
+    (hA : ⟨.align X e, .always⟩ ∈ P)
+    (hB : ⟨.hideatom S, .always⟩ ∈ P) :
+    denotes P = ∅ := by
+  apply unsat_empty
+  intro R _ hSat
+  have hAl : sat_align R X e := hSat _ hA
+  have hHide : sat_hide R S := hSat _ hB
+  have hVis : (∃ ba, R a = some ba) ∧ ∃ bb, R b = some bb := by
+    cases e <;> simp only [sat_align] at hAl <;> exact lift₂_visible hAl hab
+  rcases hS with ha | hb
+  · exact hidden_not_visible hHide ha hVis.1
+  · exact hidden_not_visible hHide hb hVis.2
+
+--------------------------------------------------------------------------------
 -- Summary of Main Theorems
 --------------------------------------------------------------------------------
 
@@ -1047,5 +1118,8 @@ theorem opposite_vertical_unsat (P : Program) (X : Selector₂)
 -- Constraint-Specific Contradictions
 #check opposite_orientation_unsat -- left + right = ∅
 #check opposite_vertical_unsat   -- above + below = ∅
+#check size_hide_unsat           -- size + hideatom on the same atom = ∅
+#check orientation_hide_unsat    -- orientation + hideatom on an atom of the pair = ∅
+#check align_hide_unsat          -- align + hideatom on an atom of the pair = ∅
 
 end Spytial
