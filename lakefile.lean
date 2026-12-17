@@ -10,6 +10,9 @@ lean_lib Main
 lean_lib Coverage
 
 @[default_target]
+lean_lib Spatial
+
+@[default_target]
 lean_lib Counterfactuals
 
 -- Open proof obligation (contains `sorry`). Not a default target:
