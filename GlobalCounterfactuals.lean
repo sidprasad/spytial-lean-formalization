@@ -17,7 +17,7 @@ inductive Axis where
   | x | y
 deriving DecidableEq
 
-/-- A unit of explanation and repair. -/
+/-- Each requirement can be dropped independently when repairing a conflict. -/
 inductive Requirement where
   | fact (r : Rel)
   | outsideGroup (members : Selector₁) (outsider : Atom)
@@ -66,7 +66,7 @@ theorem retained_iff_holds (best : IsMaximumFeasible (Feasible A B) P M)
   exact best.isMFS.2.2 u hu missing
     ⟨R, k, drawing.1, (Finset.forall_mem_insert ..).mpr ⟨h, drawing.2⟩⟩
 
-/-- Coverage. Even changing rotations cannot satisfy an entire IIS. -/
+/-- Coverage. For any choice of rotations, the drawing violates a member of every IIS. -/
 theorem counterfactual_violates_each_iis (cf : IsCounterfactual A B P R)
     (iis : IsIIS (Feasible A B) P I) (offsets : Offsets) :
     ∃ u ∈ I, ¬ Holds R offsets u := by
@@ -74,7 +74,7 @@ theorem counterfactual_violates_each_iis (cf : IsCounterfactual A B P R)
   by_contra! allHold
   exact iis.2.1 ⟨R, offsets, drawing.1, allHold⟩
 
-/-- Preservation. The chosen rotations preserve every uncontested requirement together. -/
+/-- Preservation. One choice of rotations satisfies all requirements that belong to no IIS. -/
 theorem counterfactual_preserves_uncontested (cf : IsCounterfactual A B P R) :
     ∃ k : Offsets, ∀ u ∈ P, (∀ I, IsIIS (Feasible A B) P I → u ∉ I) → Holds R k u := by
   obtain ⟨_, M, k, best, drawing⟩ := cf
@@ -107,7 +107,7 @@ private theorem all_biUnion {α β : Type} [DecidableEq β] {S : Finset α}
   ⟨fun h a ha u hu => h u (Finset.mem_biUnion.mpr ⟨a, ha, hu⟩),
     fun h u hu => let ⟨a, ha, hu'⟩ := Finset.mem_biUnion.mp hu; h a ha u hu'⟩
 
-/-- The two axes are scored separately. The indices visit each unordered pair once. -/
+/-- Each unordered pair contributes two requirements, one per axis. -/
 def fragment (L : List Atom) : Finset Requirement :=
   Finset.univ.biUnion fun i : Fin L.length =>
     (Finset.univ.filter (i < ·)).biUnion fun j =>
@@ -128,7 +128,7 @@ theorem fragment_iff {L : List Atom} (long : 2 < L.length) :
     obtain ⟨x, y⟩ := allPairs i j hij j.isLt
     exact ⟨⟨valid, x⟩, valid, y⟩
 
-/-- Skipping over the start of a directed cycle does not create new requirements. -/
+/-- Cyclic shifts of a path contribute the same requirements. -/
 noncomputable def cycleRequirements (L : List Atom) : Finset Requirement :=
   fragment (representative L)
 
@@ -147,7 +147,7 @@ private theorem cycle_iff {L : List Atom} (long : 2 < L.length) :
 def exclusions (V S : Finset Atom) : Finset Requirement :=
   if 1 < S.card then (V \ S).image (.outsideGroup S) else ∅
 
-/-- Group membership stays fixed. Only exclusions are scored. -/
+/-- With every member visible, the group constraint reduces to excluding nonmembers. -/
 theorem exclusions_iff (drawing : R ∈ D A B)
     {S : Selector₁} (visible : S ⊆ A \ H B) :
     (∀ u ∈ exclusions (A \ H B) S, Holds R k u) ↔ sat_group₁_core R S := by
@@ -187,7 +187,7 @@ def Positional (V : Finset Atom) : Constraint → Prop
   | .size .. | .hideatom .. => False
   | _ => True
 
--- Reversing a pair does not give an alignment a second vote.
+-- Alignment is symmetric. Count the two orders of a pair only once.
 private def canonical : Rel → Rel
   | .aligned_h a b => if a.id ≤ b.id then .aligned_h a b else .aligned_h b a
   | .aligned_v a b => if a.id ≤ b.id then .aligned_v a b else .aligned_v b a
@@ -277,7 +277,7 @@ private theorem exists_offsets (R : Realization) :
   intro L h
   simpa only [dif_pos h] using h.choose_spec
 
-/-- Translate the positional part P after fixing the visible atoms of the datum. -/
+/-- Translate `P` using the atoms left visible by the background program `B`. -/
 noncomputable def translate (A : Finset Atom) (B P : Program) : Finset Requirement :=
   P.biUnion (requirements (A \ H B))
 

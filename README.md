@@ -1,140 +1,189 @@
 # Spytial’s spatial semantics in Lean 4
 
-Spytial lets programmers specify how to lay out a runtime value. This
-repository formalizes Spytial’s spatial constraints and proves which atoms
-must appear, what adding a constraint preserves, and what can be retained
-when constraints conflict.
+Specifying *where* two boxes appear relative to one another should have
+no bearing on *whether* a third appears in the diagram. In Spytial, this
+follows from [atom preservation](#atom-preservation).
 
-[Spatial semantics](#spatial-semantics) · [Atom preservation](#atom-preservation) · [Refinement](#refinement) · [Counterfactuals](#counterfactuals) · [Check the proofs](#check-the-proofs)
+[Spatial semantics](#spatial-semantics) · [Theorems](#theorems) ·
+[Counterfactuals](#counterfactuals) · [Check the proofs](#check-the-proofs)
 
 ## Spatial semantics
 
-[Spatial.lean](Spatial.lean) collects the six results in Chapter 4 under
-`Spytial.Spatial`. For the finite datum `A`, the chapter's `⟦P⟧` is `D A P`
-in Lean. This set contains precisely the maximal well-formed realizations
-of `P` on `A`.
+Spytial maps runtime values to diagrams. For a fixed datum, let
+$\mathsf{Atom}$ be the finite set of atoms it contains. A
+[realization](Main.lean#L43) assigns boxes to some of these atoms.
 
-| Chapter 4 | Lean declaration |
-| --- | --- |
-| Default Diagram | [`Spatial.default_diagram`](Spatial.lean#L24) |
-| Atom Preservation | [`Spatial.atom_preservation`](Spatial.lean#L29) |
-| Refinement | [`Spatial.refinement`](Spatial.lean#L34) |
-| Antimonotonicity | [`Spatial.antimonotonicity`](Spatial.lean#L41) |
-| Composition | [`Spatial.composition`](Spatial.lean#L52) |
-| Unsatisfiability | [`Spatial.unsatisfiability`](Spatial.lean#L63) |
+```math
+R : \mathsf{Atom} \rightharpoonup \mathsf{Box}
+```
 
-Import `Spatial` and open `Spytial` to use these names.
-The earlier `Spytial.refinement` and `Spytial.antimonotonicity` in
-[Main.lean](Main.lean) concern satisfaction before taking maximal elements.
+A [box](Main.lean#L27) has rational coordinates, width and height. In a
+[well-formed realization](Main.lean#L69), every box has positive width and
+height, and distinct atoms in the domain of $R$ have distinct, nonoverlapping
+boxes. Write $\mathcal{R}_{\mathsf{wf}}$ for the set of such realizations.
 
-## A two-atom example
+[Selectors](Main.lean#L83) identify *which* atoms or pairs of atoms a rule
+applies to. [Constraints](Main.lean#L283) determine which atoms appear and
+*where* their boxes may appear. Selectors are evaluated on the full datum.
+For instance, if both `size` and `hideAtom` select $a$, the first requires
+a box for $a$ and the second forbids one. The two constraints
+[conflict](Coverage.lean#L527).
 
-Suppose a value contains two atoms, `a` and `b`. We ask for a box of width 2
-and height 1 for `a`. A single 2 × 1 box for `a` satisfies that request.
-We can still add a box for `b` without moving or resizing the box for `a`.
+A program $P$ is a finite set of constraints. A realization
+[satisfies](Main.lean#L301) $P$ if it satisfies every constraint in $P$.
 
-Now we add `hideAtom(b)`. The same one-box realization satisfies both
-constraints. It is now **maximal**. Adding a box for `b` would violate the
-new constraint.
+```math
+R \models P \iff \forall c \in P.\; R \models c
+```
 
-| Program so far | Possible domains of satisfying realizations | Domain of every maximal realization |
-| --- | --- | --- |
-| Empty | `∅`, `{a}`, `{b}`, `{a, b}` | `{a, b}` |
-| Add `size(a, 2, 1)` | `{a}`, `{a, b}` | `{a, b}` |
-| Add `hideAtom(b)` | `{a}` | `{a}` |
+A realization $R'$ [extends](Coverage.lean#L39) $R$, written
+$R \sqsubseteq R'$, if they assign the same box to every atom in the
+domain of $R$. A well-formed realization satisfying $P$ is
+[maximal](Coverage.lean#L43) if no proper well-formed extension also
+satisfies $P$. The spatial denotation of $P$ consists of its maximal
+realizations.
 
-[`size_then_hide`](Coverage.lean#L537) checks this example in Lean.
+```math
+[\![P]\!] := \operatorname{Max}_{\sqsubseteq}
+  \{\,R \in \mathcal{R}_{\mathsf{wf}} \mid R \models P\,\}
+```
 
-## Satisfaction and maximality
+For example, suppose the datum contains two atoms, $a$ and $b$. A single
+$2 \times 1$ box for $a$ satisfies `size(a, 2, 1)`. We can still add a box
+for $b$. Once we add `hideAtom(b)`, the same one-box realization
+[becomes maximal](Coverage.lean#L537).
 
-[Main.lean](Main.lean) defines a **realization** as a partial function from
-atoms to boxes. In Lean, `R : Atom → Option Box`. Each box has rational
-coordinates and positive width and height. In a well-formed realization,
-distinct atoms with boxes have distinct, nonoverlapping boxes.
+In Lean, the spatial denotation on the finite atom set `A` is
+[`D A P`](Coverage.lean#L47). It takes the maximal elements of
+[`denotesOn A P`](Coverage.lean#L21). The notation `⟦P⟧` in `Main.lean`
+refers to [`denotes P`](Main.lean#L305), before fixing the datum or taking
+maximal elements.
 
-A program `P` is a finite set of constraints. In `Main.lean`, `denotes P`
-(written `⟦P⟧` in that file) contains the well-formed
-realizations that satisfy every constraint in `P`. Size, hiding, alignment,
-orientation, grouping, and cyclic order all constrain the same `R`.
+## Theorems
 
-[Coverage.lean](Coverage.lean) fixes the finite set `A` of atoms in the
-value, including atoms that no selector mentions. Selectors are evaluated
-on that value. Hiding an atom leaves the results of all selectors unchanged.
+The six results below are in [`Spytial.Spatial`](Spatial.lean).
 
-- [`denotesOn A P`](Coverage.lean#L21) contains the realizations in `denotes P`
-  whose domains are subsets of `A`.
-- [`D A P`](Coverage.lean#L47) contains the **maximal** elements of
-  `denotesOn A P`. A realization is maximal if it satisfies `P` on `A` and
-  there is no way to add boxes for more atoms in `A` while satisfying `P`
-  and keeping every existing box fixed in both position and size.
+### [Default Diagram](Spatial.lean#L24)
 
-### Atom preservation
+For every finite datum, the empty program denotes a nonempty set of
+realizations, each assigning a box to every atom.
 
-**In every maximal realization, an atom of the value has a box if and only
-if no `hideAtom` constraint selects it** ([`atom_coverage`](Coverage.lean#L371)).
-In particular, asking to align two atoms cannot cause a third to disappear.
+```math
+[\![\varnothing]\!] =
+  \{\,R \in \mathcal{R}_{\mathsf{wf}} \mid \operatorname{dom} R = \mathsf{Atom}\,\}
+  \ne \varnothing
+```
 
-The key step is [`complete_coverage`](Coverage.lean#L325). Every satisfying
-realization on `A` extends to a maximal one without moving or resizing any
-existing box. This holds even for [groups](Main.lean#L169), where every
-displayed nonmember must lie strictly outside the boundary of a group of
-two or more atoms. The proof bounds the right edge of each group without
-excluding any member, then places the missing boxes for unhidden atoms
-to the right of all existing boxes and groups.
+### [Atom Preservation](Spatial.lean#L29)
 
-It follows that [requiring maximality preserves satisfiability](Coverage.lean#L331).
-The guarantee concerns the atoms supplied by the host language.
+Let $H(P)$ be the set of atoms selected by `hideAtom` constraints in $P$.
+Every realization in the denotation assigns boxes to exactly those atoms
+the programmer has left visible. This includes atoms that no rule mentions.
 
-### Refinement
+```math
+\forall R \in [\![P]\!].\quad
+\operatorname{dom} R = \mathsf{Atom} \setminus H(P)
+```
 
-Write `X ⊑ Y` when each realization in `X` extends to one in `Y`.
-Adding one constraint refines a program. Antimonotonicity lifts this
-property to whole programs. If `P ⊆ Q`, then `D A Q ⊑ D A P`.
-The two-atom example shows why ordinary inclusion can fail when hiding
-an atom changes which realizations are maximal.
+The [proof](Coverage.lean#L325) extends any satisfying realization by
+placing the missing, unhidden atoms to the right of all existing boxes.
+A [group boundary](Main.lean#L160) might extend that far, so the proof
+first trims its right edge without excluding any member.
 
-- **Keeping the same atoms visible.** The [maximal realizations after adding
-  a constraint](Coverage.lean#L403) are exactly the earlier maximal realizations
-  that satisfy it. This applies to every [size constraint](Coverage.lean#L409).
-- **Adding `hideAtom(S)`.** If the extended program is satisfiable on `A`,
-  removing the boxes for `S` from *any* earlier maximal realization gives
-  a maximal realization of the extended program. [Every such realization
-  arises this way](Coverage.lean#L424).
+### [Refinement](Spatial.lean#L34)
 
-### Composition
+Even when a programmer hides part of a value, the arrangement of the
+remaining boxes must have been possible before they did so. We write
+$X \sqsubseteq Y$ if every realization in $X$ [extends](Spatial.lean#L14) to one in $Y$.
+Adding a constraint $c$ refines the program in this sense.
 
-A programmer can combine a library's constraints with their own and rely
-on both sets of constraints. The [composition refines both inputs](Spatial.lean#L46).
-We first [intersect the satisfying realizations](Coverage.lean#L33), then
-take maximal elements. Intersecting the two sets of maximal realizations
-directly can lose valid results when the programs hide different atoms.
+```math
+[\![P \cup \{c\}]\!] \sqsubseteq [\![P]\!]
+```
+
+If $c$ leaves $H(P)$ unchanged, adding it eliminates precisely the
+realizations that fail to satisfy it.
+
+```math
+[\![P \cup \{c\}]\!] = \{\,R \in [\![P]\!] \mid R \models c\,\}
+```
+
+If adding `hideAtom(S)` leaves the program satisfiable,
+[removing the selected boxes](Coverage.lean#L424) from each earlier
+realization gives exactly the new denotation.
+
+### [Antimonotonicity](Spatial.lean#L41)
+
+Refinement extends from individual constraints to entire programs.
+
+```math
+P \subseteq Q \quad\Longrightarrow\quad [\![Q]\!] \sqsubseteq [\![P]\!]
+```
+
+If $P \subseteq Q$ and $H(P) = H(Q)$, every realization in the
+denotation of $Q$ also belongs to the denotation of $P$.
+
+### [Composition](Spatial.lean#L52)
+
+A programmer might combine a library author's specification $P$ with
+a specification $Q$ of their own. Their [composition](Main.lean#L298)
+$P \circ Q = P \cup Q$ [refines both](Spatial.lean#L46).
+
+```math
+[\![P \circ Q]\!] = \operatorname{Max}_{\sqsubseteq}
+  \{\,R \in \mathcal{R}_{\mathsf{wf}} \mid R \models P \land R \models Q\,\}
+```
+
+We [intersect the satisfying realizations](Coverage.lean#L33) before
+taking maximal elements. In the two-atom example, the maximal realizations
+of `size(a, 2, 1)` and `hideAtom(b)` have different domains. Their
+intersection is empty even though the composition has a realization.
+
+### [Unsatisfiability](Spatial.lean#L63)
+
+A program has an empty denotation precisely when no well-formed realization
+satisfies it. Adding constraints cannot resolve such a conflict.
+
+```math
+[\![P]\!] = \varnothing
+\quad\iff\quad
+\nexists R \in \mathcal{R}_{\mathsf{wf}}.\; R \models P
+```
 
 ## Counterfactuals
 
-Fix the datum `A` and background constraints `B`, including size and visibility.
-A set of positional requirements is [feasible](GlobalCounterfactuals.lean#L43)
-if some drawing in `D A B` satisfies them together. Each feasibility test
-can choose a different drawing and a new rotation for each cyclic fragment.
+Suppose `left` and `directlyRight` select the same pair of atoms.
+The two orders conflict, but the horizontal alignment required by
+`directlyRight` can [still hold](Counterfactuals.lean#L625). This is why
+Spytial computes repairs over individual positional requirements.
 
+Fix a satisfiable background program $B$ that includes size and visibility
+constraints. The [translation](GlobalCounterfactuals.lean#L285) preserves
+the spatial denotation for orientation, alignment, cyclic order and groups
+with visible members. For groups of two or more atoms, every displayed
+nonmember must lie strictly outside the group's
+[tight bounding box](GroupBounds.lean#L77). All comparisons on a cyclic
+path share one rotation. Changing the starting atom
+[preserves satisfaction](CyclicRotation.lean#L81) and
+[contributes no new requirements](GlobalCounterfactuals.lean#L135).
+
+Each [feasibility check](GlobalCounterfactuals.lean#L43) can choose a new
+realization of $B$ and new rotations. Given a conclusive feasibility test,
 [QuickXplain](https://cdn.aaai.org/AAAI/2004/AAAI04-027.pdf) finds an
-[irreducible infeasible subsystem](QuickXplain.lean#L103) (IIS).
-Removing any one member makes it feasible. See also
-[Rodler’s correctness proof](https://doi.org/10.1007/s10462-022-10149-w).
+[irreducible infeasible subsystem](QuickXplain.lean#L103) (IIS). Removing
+any one requirement from the IIS makes that subsystem feasible.
+See also [Rodler’s correctness proof](https://doi.org/10.1007/s10462-022-10149-w).
 
-A repair must [hit every IIS](QuickXplain.lean#L119).
-Given a feasible background and a conclusive feasibility test, the
-[first successful deletion budget](GlobalCounterfactuals.lean#L85)
-yields a minimum repair. The counterfactual drawing satisfies a maximum
-number of requirements. It [violates at least one requirement from every
-IIS](GlobalCounterfactuals.lean#L70) and
-[preserves every requirement outside all IISes](GlobalCounterfactuals.lean#L78).
+Dropping only members of the reported IIS may leave another IIS intact.
+A repair must [hit every IIS](QuickXplain.lean#L119). The search increases
+the number of deletions allowed until it finds a feasible subset. At the
+[first successful bound](GlobalCounterfactuals.lean#L85), every solution
+retains a maximum number of requirements.
 
-[Translation preserves the program’s denotation](GlobalCounterfactuals.lean#L285)
-for orientation, alignment, cyclic order and groups with visible members.
-Group exclusions use the [tightest bounding box](GroupBounds.lean#L77).
-All pairwise comparisons for one cycle share a rotation. Changing the
-starting atom [preserves satisfaction](CyclicRotation.lean#L81)
-and [leaves the requirements unchanged](GlobalCounterfactuals.lean#L135).
+- [Coverage](GlobalCounterfactuals.lean#L70). The counterfactual diagram
+  violates at least one requirement in every IIS.
+- [Preservation](GlobalCounterfactuals.lean#L78). It satisfies every
+  requirement that belongs to no IIS.
 
 ## Check the proofs
 

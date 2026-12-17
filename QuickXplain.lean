@@ -14,12 +14,12 @@ variable {α : Type*} [DecidableEq α] {Feas : Finset α → Prop}
 
 section QuickXplain
 
-/-- An irreducible conflict relative to a background B that cannot be deleted here. -/
+/-- `I` is a minimal subset of `C` that is infeasible together with the fixed background `B`. -/
 private def Explains (Feas : Finset α → Prop) (B C I : Finset α) : Prop :=
   I ⊆ C ∧ ¬ Feas (B ∪ I) ∧ ∀ x ∈ I, Feas (B ∪ I.erase x)
 
-/-- Shrink the right half with the entire left half present, then the left with
-only the necessary right half. A caller may skip the background test if it knows B is feasible. -/
+/-- Hold the left half fixed while minimizing the right half, then hold the
+remaining right half fixed while minimizing the left. Skip the test of `B` if known feasible. -/
 def shrink (Feas : Finset α → Prop) [DecidablePred Feas] (B : Finset α) (xs : List α)
     (checkBase : Bool) : Finset α :=
   if checkBase && !decide (Feas B) then ∅
@@ -87,7 +87,7 @@ private theorem shrink_correct (mono : Antimono Feas) (B : Finset α) (xs : List
 termination_by xs.length
 decreasing_by all_goals (simp; omega)
 
-/-- Any infeasible sublist of the candidates suffices. -/
+/-- Starting from any infeasible sublist still yields an IIS of the original set. -/
 theorem quickXplain_isIIS (mono : Antimono Feas) (empty : Feas ∅)
     {P : Finset α} {xs : List α} (sub : xs.toFinset ⊆ P) (bad : ¬ Feas xs.toFinset) :
     IsIIS Feas P (shrink Feas ∅ xs false) := by
@@ -95,7 +95,7 @@ theorem quickXplain_isIIS (mono : Antimono Feas) (empty : Feas ∅)
   simp only [Explains, Finset.empty_union] at h
   exact ⟨h.1.trans sub, h.2⟩
 
-/-- Supply QuickXplain as the conflict extractor for deletion-budget search. -/
+/-- Run QuickXplain on the full set of requirements with an empty initial background. -/
 noncomputable def quickXplain (Feas : Finset α → Prop) [DecidablePred Feas]
     (P : Finset α) : Finset α :=
   shrink Feas ∅ P.toList false
@@ -129,7 +129,7 @@ theorem repair_iff_hits_every_iis (mono : Antimono Feas) {P E : Finset α} (sub 
     obtain ⟨c, hc, dropped⟩ := hits I iis
     exact (Finset.mem_sdiff.mp (inside hc)).2 dropped
 
-/-- Complementation exchanges the two optimization problems, including ties. -/
+/-- Keeping as many requirements as possible is equivalent to deleting as few as possible. -/
 theorem maximum_iff_minimum_repair {P M : Finset α} (sub : M ⊆ P) :
     IsMaximumFeasible Feas P M ↔ IsMinimumRepair Feas P (P \ M) := by
   have count := Finset.card_sdiff_add_card_eq_card sub
@@ -159,7 +159,7 @@ theorem quickXplain_valid (mono : Antimono Feas) (empty : Feas ∅) (P : Finset 
   let h := quickXplain_correct mono empty P bad
   ⟨h.1, h.2.1⟩
 
-/-- QuickXplain discharges the conflict-extractor premise of the budget search. -/
+/-- With QuickXplain, every solution at the first successful budget gives a minimum repair. -/
 theorem quickXplain_repair (mono : Antimono Feas) (empty : Feas ∅) (P : Finset α) :
     ∃ k ≤ P.card, (∀ j < k, ¬ ∃ T, RepairLeaf Feas (quickXplain Feas) j P T) ∧
       (∃ M, RepairLeaf Feas (quickXplain Feas) k P M) ∧

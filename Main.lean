@@ -1,8 +1,8 @@
 /-
-# Spytial: Spatial Semantics
-* A program is a finite set of Spytial constraints.
-* The denotation of a program is the set of well-formed realizations
-  that satisfy those constraints.
+# Satisfaction of spatial constraints
+
+`denotes P` collects all well-formed realizations satisfying `P`. For the spatial
+denotation on a fixed datum, `Coverage.lean` takes the maximal such realizations.
 -/
 
 import Mathlib.Data.Finset.Basic
@@ -23,8 +23,7 @@ namespace Spytial
 structure Atom where id : Nat
 deriving BEq, DecidableEq, Hashable
 
-/-- A Box has positive width and height by construction.
-    This guarantees the smallest size available to any Box is > 0. -/
+/-- Box coordinates and dimensions are rational. Both dimensions must be positive. -/
 structure Box where
   x_tl : ℚ
   y_tl : ℚ
@@ -66,21 +65,12 @@ def overlap (a b : Box) : Prop :=
   h ∧ v
 
 
-/--
-A realization is well-formed if:
-* each box has positive dimensions,
-* distinct atoms do not overlap,
-* and distinct atoms map to distinct boxes.
--/
+/-- Distinct visible atoms occupy distinct, nonoverlapping boxes. -/
 def well_formed (R : Realization) : Prop :=
   (∀ a b, R a = some b → 0 < b.width ∧ 0 < b.height) ∧
   (∀ a₁ a₂ b₁ b₂, a₁ ≠ a₂ → R a₁ = some b₁ → R a₂ = some b₂ → ¬ overlap b₁ b₂) ∧
   (∀ a₁ a₂ b, a₁ ≠ a₂ → R a₁ = some b → R a₂ ≠ some b)
 
-
-/--
-The universe of realizations we care about: those that are well-formed.
--/
 def WF : Set Realization := { R | well_formed R }
 
 
@@ -88,7 +78,7 @@ def WF : Set Realization := { R | well_formed R }
 noncomputable def angleStep (n : Nat) : ℝ := (2 * Real.pi) / n
 
 --------------------------------------------------------------------------------
--- Selectors
+-- Selectors are evaluated on the whole datum, including hidden atoms.
 --------------------------------------------------------------------------------
 abbrev Selector₁ := Finset Atom
 abbrev Selector₂ := Finset (Atom × Atom)
@@ -96,10 +86,11 @@ abbrev Selector₂ := Finset (Atom × Atom)
 def first(p : Atom × Atom) : Atom := p.1
 def firstOf(s : Selector₂) : Selector₁ := s.image first
 
+/-- Each selected atom must have a box satisfying `P`. -/
 def lift₁ (R : Realization) (S : Selector₁) (P : Box → Prop) : Prop :=
   ∀ {a}, a ∈ S → ∃ b, R a = some b ∧ P b
 
-/- It turns a binary relation on boxes into a binary relation on atoms. -/
+/-- Both endpoints of each selected pair must have boxes related by `P`. -/
 def lift₂ (R : Realization) (X : Selector₂) (P : Box → Box → Prop) : Prop :=
   ∀ {a b}, (a,b) ∈ X → ∃ ba bb, R a = some ba ∧ R b = some bb ∧ P ba bb
 
@@ -120,8 +111,7 @@ deriving Repr, DecidableEq
 
 
 
-/-- A strictly positive rational, used for size constraints to forbid
-    sizes ≤ 0 by construction. -/
+/-- Widths and heights in a `size` constraint. -/
 abbrev PosRat := {q : ℚ // 0 < q}
 
 inductive Constraint where
@@ -145,6 +135,7 @@ def sat_size (R : Realization) (w h : PosRat) (S : Selector₁) : Prop :=
 def sat_hide (R : Realization) (S : Selector₁) : Prop :=
   ∀ a ∈ S, R a = none
 
+/-- For a selected pair `(a, b)`, the direction places `b` relative to `a`. -/
 def sat_orientation (R : Realization) : Selector₂ → Direction → Prop
 | X, .left            => lift₂ R X (fun b₁ b₂ => leftOf b₂ b₁)
 | X, .right           => lift₂ R X leftOf
@@ -179,10 +170,9 @@ def sat_group₂_core (R : Realization) (X : Selector₂) : Prop :=
   ∃ fam : Atom → GroupBoundary,
     ∀ k ∈ firstOf X, groupFits R {a | (k, a) ∈ X} (fam k)
 
----- Cyclic -------
+-- Cyclic order
 
-
-/-- Successor list from a binary selector (adjacency). -/
+/-- Successors of each atom in the selected relation. -/
 noncomputable def nextMap (X : Selector₂) : Atom → List Atom :=
   let m : Std.HashMap Atom (List Atom) :=
     X.toList.foldl (fun acc (a,b) => acc.insert a (b :: acc.getD a [])) {}
@@ -207,12 +197,12 @@ example :
     let succ := fun a : Atom => if a.id < 2 then [⟨a.id + 1⟩] else []
     simplePathsFrom ⟨0⟩ succ path.toFinset = [path] := by decide +kernel
 
-/-- Boolean version for filtering. -/
+/-- Does `X` occur as a proper contiguous subpath of `Y`? -/
 def contigSubpathB (X Y : List Atom) : Bool :=
   X.length < Y.length &&
   (List.range (Y.length - X.length + 1)).any (fun j => X == (Y.drop j).take X.length)
 
-/-- Enumerate simple paths and retain only the maximal ones w.r.t contiguous-subpath subsumption. -/
+/-- Discard proper contiguous subpaths of longer simple paths. -/
 noncomputable def maximalSimplePaths (X : Selector₂) : List (List Atom) :=
   let succ  := nextMap X
   let nodes := ((X.toList.map Prod.fst) ++ (X.toList.map Prod.snd)).toFinset
@@ -220,11 +210,11 @@ noncomputable def maximalSimplePaths (X : Selector₂) : List (List Atom) :=
   let maxes := all.filter (fun p => !all.any (fun q => contigSubpathB p q))
   maxes
 
-/-- Index i of list L, with proof that `i < L.length`. -/
 def nth! (L : List α) (i : Nat) (h : i < L.length) : α := by
   exact L.get ⟨i, h⟩
 
-/-- hrel and vrel as existence of visible boxes satisfying the induced relations at offset k. -/
+/-- Compare the x-coordinates of vertices `i` and `j` on the polygon at offset `k`.
+Equal coordinates require vertical alignment. Otherwise the boxes must be strictly ordered. -/
 def hrel (R : Realization) (L : List Atom) (i j k : Nat) (hi : i < L.length) (hj : j < L.length) : Prop :=
   ∃ bi bj,
     R (nth! L i hi) = some bi ∧ R (nth! L j hj) = some bj ∧
@@ -239,6 +229,7 @@ def hrel (R : Realization) (L : List Atom) (i j k : Nat) (hi : i < L.length) (hj
     else
       leftOf bj bi
 
+/-- The y-axis points down, so the vertex with smaller sine is above the other. -/
 def vrel (R : Realization) (L : List Atom) (i j k : Nat) (hi : i < L.length) (hj : j < L.length) : Prop :=
   ∃ bi bj,
     R (nth! L i hi) = some bi ∧ R (nth! L j hj) = some bj ∧
@@ -260,7 +251,7 @@ example (R : Realization) (a b c d : Atom) :
   have step : angleStep 4 = Real.pi / 2 := by unfold angleStep; push_cast; ring
   norm_num [vrel, nth!, step, Real.sin_pi_div_two]
 
-/-- For a given list L and offset k, all pairwise induced h/v relations hold. -/
+/-- Every pair on the path must use the same starting vertex `k` on both axes. -/
 def allPairs_ok (R : Realization) (L : List Atom) (k : Nat) : Prop :=
   let n := L.length
   2 ≤ n ∧
@@ -268,19 +259,18 @@ def allPairs_ok (R : Realization) (L : List Atom) (k : Nat) : Prop :=
     hrel R L i j k (Nat.lt_trans hij hjn) hjn ∧
     vrel R L i j k (Nat.lt_trans hij hjn) hjn
 
-/-- Clockwise cyclic satisfaction over maximal lists. -/
+/-- Choose a starting vertex for each maximal path of at least three atoms. -/
 noncomputable def sat_cyclic_cw (R : Realization) (X : Selector₂) : Prop :=
   ∀ L ∈ maximalSimplePaths X,
     2 < L.length → ∃ k, k < L.length ∧ allPairs_ok R L k
 
-/-- Counterclockwise: reuse clockwise on reversed lists. -/
+/-- For counterclockwise order, reverse each path. -/
 noncomputable def sat_cyclic_ccw (R : Realization) (X : Selector₂) : Prop :=
   ∀ L ∈ maximalSimplePaths X,
     let L' := L.reverse
     2 < L'.length → ∃ k, k < L'.length ∧ allPairs_ok R L' k
 
 
-/-- Unified API as in your constraint syntax. -/
 noncomputable def sat_cyclic (R : Realization) (X : Selector₂) (rot : Rotation) : Prop :=
   match rot with
   | .clockwise        => sat_cyclic_cw  R X
@@ -290,7 +280,6 @@ noncomputable def sat_cyclic (R : Realization) (X : Selector₂) (rot : Rotation
 -- Satisfaction Predicates
 --------------------------------------------------------------------------------
 
-/-- Per-constraint satisfaction predicate. -/
 def modelsC (R : Realization) : Constraint → Prop
 | .orientation X d => sat_orientation R X d
 | .align       X a => sat_align       R X a
@@ -325,7 +314,7 @@ theorem denotes_empty : ⟦∅⟧ = WF := by
 -- Refinement and composition
 --------------------------------------------------------------------------------
 
-/-- Adding constraints can only shrink the denotation. -/
+/-- Before taking maximal elements, adding constraints can only shrink the set of solutions. -/
 theorem antimonotonicity {P Q : Program} (hPQ : P ⊆ Q) : denotes Q ⊆ denotes P := by
   intro R ⟨hWF, hSat⟩
   exact ⟨hWF, fun c hc => hSat c (hPQ hc)⟩
@@ -338,8 +327,7 @@ lemma refinement (P : Program) (C : Constraint) : denotes (P ∪ {C}) ⊆ denote
 lemma denotes_sdiff_supset (P Q : Program) : denotes P ⊆ denotes (P \ Q) :=
   antimonotonicity Finset.sdiff_subset
 
-/-- Composition (program union) equals the intersection of individual
-    denotations. -/
+/-- A realization satisfies the union precisely when it satisfies both programs. -/
 theorem compose_eq_inter (P Q : Program) :
     denotes (compose P Q) = denotes P ∩ denotes Q := by
   ext R
@@ -358,9 +346,6 @@ theorem compose_eq_inter (P Q : Program) :
 -- Unsatisfiability
 --------------------------------------------------------------------------------
 
-/--
-The denotation of an unsatisfiable program is empty.
--/
 lemma unsat_empty {P : Program} (hUnsat : ∀ R ∈ WF, ¬ modelsP R P) :
   denotes P = ∅ := by
   ext R
@@ -437,8 +422,7 @@ lemma sat_hide_iff_singletons (R : Realization) (S : Selector₁) :
 -- Program Equivalence & Algebraic Structure
 --------------------------------------------------------------------------------
 
-/-- Semantic program equivalence: two programs are equivalent iff they
-    have the same denotation. -/
+/-- Equivalent programs have the same satisfying realizations. -/
 def prog_equiv (P Q : Program) : Prop := denotes P = denotes Q
 
 infix:50 " ≃ₚ " => prog_equiv
@@ -447,41 +431,34 @@ infix:50 " ≃ₚ " => prog_equiv
 theorem denotes_sub_WF (P : Program) : denotes P ⊆ WF := by
   intro R hR; exact hR.1
 
-/-- Program equivalence is reflexive. -/
 lemma prog_equiv_refl (P : Program) : P ≃ₚ P := rfl
 
-/-- Program equivalence is symmetric. -/
 lemma prog_equiv_symm {P Q : Program} (h : P ≃ₚ Q) : Q ≃ₚ P := h.symm
 
-/-- Program equivalence is transitive. -/
 lemma prog_equiv_trans {P Q R : Program} (h₁ : P ≃ₚ Q) (h₂ : Q ≃ₚ R) : P ≃ₚ R :=
   h₁.trans h₂
 
-/-- **Composition is commutative** (up to semantic equivalence). -/
+-- Up to equivalence, composition is commutative, associative and idempotent, with identity `∅`.
 theorem compose_comm (P Q : Program) : compose P Q ≃ₚ compose Q P := by
   simp [prog_equiv, compose_eq_inter, Set.inter_comm]
 
-/-- **Composition is associative** (up to semantic equivalence). -/
 theorem compose_assoc (P Q R : Program) :
     compose (compose P Q) R ≃ₚ compose P (compose Q R) := by
   simp [prog_equiv, compose_eq_inter, Set.inter_assoc]
 
-/-- **Composition is idempotent**: composing a program with itself changes nothing. -/
 theorem compose_idem (P : Program) : compose P P ≃ₚ P := by
   simp [prog_equiv, compose_eq_inter, Set.inter_self]
 
-/-- **Empty program is a left identity** for composition. -/
 theorem compose_empty_left (P : Program) : compose ∅ P ≃ₚ P := by
   unfold prog_equiv
   rw [compose_eq_inter, denotes_empty]
   exact Set.inter_eq_right.mpr (denotes_sub_WF P)
 
-/-- **Empty program is a right identity** for composition. -/
 theorem compose_empty_right (P : Program) : compose P ∅ ≃ₚ P := by
   simp only [prog_equiv, compose_eq_inter, denotes_empty]
   exact Set.inter_eq_left.mpr (denotes_sub_WF P)
 
-/-- **Congruence**: program equivalence is preserved under composition. -/
+/-- Either program in a composition can be replaced by an equivalent one. -/
 theorem compose_congr {P₁ P₂ Q₁ Q₂ : Program}
     (hP : P₁ ≃ₚ P₂) (hQ : Q₁ ≃ₚ Q₂) :
     compose P₁ Q₁ ≃ₚ compose P₂ Q₂ := by
@@ -492,19 +469,16 @@ theorem compose_congr {P₁ P₂ Q₁ Q₂ : Program}
 -- Observational Equivalence & Full Abstraction
 --------------------------------------------------------------------------------
 
-/-- Observational equivalence: two programs are observationally equivalent
-    iff no composition context can distinguish them. -/
+/-- No choice of a third program distinguishes `P` from `Q` under composition. -/
 def obs_equiv (P Q : Program) : Prop :=
   ∀ C : Program, denotes (compose C P) = denotes (compose C Q)
 
 infix:50 " ≈ₒ " => obs_equiv
 
-/-- Denotational equivalence implies observational equivalence. -/
 theorem prog_equiv_imp_obs_equiv {P Q : Program} (h : P ≃ₚ Q) : P ≈ₒ Q :=
   fun C => compose_congr (prog_equiv_refl C) h
 
-/-- Observational equivalence implies denotational equivalence.
-    Witnessed by the empty context. -/
+-- It suffices to consider the empty context.
 theorem obs_equiv_imp_prog_equiv {P Q : Program} (h : P ≈ₒ Q) : P ≃ₚ Q := by
   have h₀ := h ∅
   simp only [compose_eq_inter, denotes_empty] at h₀
@@ -512,9 +486,7 @@ theorem obs_equiv_imp_prog_equiv {P Q : Program} (h : P ≈ₒ Q) : P ≃ₚ Q :
       Set.inter_eq_right.mpr (denotes_sub_WF Q)] at h₀
   exact h₀
 
-/-- **Full abstraction**: observational equivalence coincides with
-    denotational equivalence. The spatial constraint algebra is
-    fully abstract with respect to composition contexts. -/
+/-- Observational and denotational equivalence coincide for composition contexts. -/
 theorem full_abstraction (P Q : Program) : P ≃ₚ Q ↔ P ≈ₒ Q :=
   ⟨prog_equiv_imp_obs_equiv, obs_equiv_imp_prog_equiv⟩
 
@@ -522,8 +494,7 @@ theorem full_abstraction (P Q : Program) : P ≃ₚ Q ↔ P ≈ₒ Q :=
 -- Semantic Entailment
 --------------------------------------------------------------------------------
 
-/-- Semantic entailment: program P entails constraint q
-    iff every realization in ⟦P⟧ satisfies q. -/
+/-- Every realization satisfying `P` also satisfies `q`. -/
 def entails (P : Program) (q : Constraint) : Prop :=
   ∀ R ∈ denotes P, modelsC R q
 
@@ -539,7 +510,7 @@ theorem entails_iff_subset (P : Program) (q : Constraint) :
     have := hS hR
     exact this.2 q (Finset.mem_singleton.mpr rfl)
 
-/-- **Redundancy**: adding an already-entailed constraint is a no-op. -/
+/-- Adding an entailed constraint leaves the set of satisfying realizations unchanged. -/
 theorem constraint_redundant (P : Program) (q : Constraint)
     (hE : entails P q) : P ≃ₚ (P ∪ {q}) := by
   ext R
@@ -576,34 +547,25 @@ def atoms_of_program (P : Program) : Finset Atom :=
 -- Cyclic Constraint Properties
 --------------------------------------------------------------------------------
 
-/-- CW/CCW duality: counterclockwise satisfaction is clockwise satisfaction
-    on the reversed list. This is definitional but stated explicitly for
-    reference. -/
 lemma cyclic_ccw_eq_cw_reverse (R : Realization) (X : Selector₂) :
     sat_cyclic_ccw R X =
       (∀ L ∈ maximalSimplePaths X,
         2 < L.reverse.length → ∃ k, k < L.reverse.length ∧ allPairs_ok R L.reverse k) :=
   rfl
 
-/-- `leftOf` is asymmetric for boxes with non-negative widths:
-    if b₁ is left of b₂, then b₂ cannot be left of b₁. -/
 lemma leftOf_asymm {b₁ b₂ : Box} (hw₁ : 0 ≤ b₁.width) (hw₂ : 0 ≤ b₂.width)
     (h : leftOf b₁ b₂) : ¬ leftOf b₂ b₁ := by
   intro h'
   unfold leftOf at h h'
   linarith
 
-/-- `above` is asymmetric for boxes with non-negative heights. -/
 lemma above_asymm {b₁ b₂ : Box} (hh₁ : 0 ≤ b₁.height) (hh₂ : 0 ≤ b₂.height)
     (h : above b₁ b₂) : ¬ above b₂ b₁ := by
   intro h'
   unfold above at h h'
   linarith
 
-/-- For n ≥ 3, the angles `k · angleStep n` and `(n-1+k) · angleStep n` cannot
-    have both equal cosine and equal sine. This is because their difference
-    `(n-1) · (2π/n) = 2π(1 - 1/n)` is not a multiple of 2π for n ≥ 3,
-    so the two points on the unit circle are distinct. -/
+/-- The first and last vertices of a regular polygon are distinct at any offset. -/
 lemma angle_pair_not_both_eq (n : ℕ) (hn : 2 < n) (k : ℕ) :
     ¬ (Real.cos (k * angleStep n) = Real.cos ((↑(n - 1) + k) * angleStep n) ∧
        Real.sin (k * angleStep n) = Real.sin ((↑(n - 1) + k) * angleStep n)) := by
@@ -613,15 +575,12 @@ lemma angle_pair_not_both_eq (n : ℕ) (hn : 2 < n) (k : ℕ) :
   have step_def : angleStep n = 2 * Real.pi / n := rfl
   have hpi : Real.pi ≠ 0 := ne_of_gt Real.pi_pos
   rw [Real.cos_eq_cos_iff] at hc
-  -- Helper: derive (n-1) = m*n (ℤ) from (n-1)*step = 2mπ, then show impossible
+  -- A whole number of turns would make `n - 1` a multiple of `n`.
   have derive_impossible : ∀ (m : ℤ),
       (↑(n - 1) : ℝ) * angleStep n = 2 * ↑m * Real.pi → False := by
     intro m h1
-    -- angleStep n = 2π/n, so (n-1) * (2π/n) = 2mπ
-    -- ⟹ (n-1) * 2π = 2mπ * n ⟹ (n-1) = m * n
     have hst : angleStep n * ↑n = 2 * Real.pi := by
       unfold angleStep; field_simp
-    -- Multiply h1 by n
     have h2 : (↑(n - 1) : ℝ) * (2 * Real.pi) = 2 * ↑m * Real.pi * ↑n := by
       calc (↑(n - 1) : ℝ) * (2 * Real.pi)
           = ↑(n - 1) * (angleStep n * ↑n) := by rw [hst]
@@ -629,18 +588,12 @@ lemma angle_pair_not_both_eq (n : ℕ) (hn : 2 < n) (k : ℕ) :
         _ = (2 * ↑m * Real.pi) * ↑n := by rw [h1]
         _ = 2 * ↑m * Real.pi * ↑n := by ring
     have h3 : (↑(n - 1) : ℝ) = ↑m * ↑n := by nlinarith [Real.pi_pos]
-    -- (n-1 : ℕ) = n - 1 since n ≥ 3
     have hcast : (↑(n - 1 : ℕ) : ℝ) = (↑n : ℝ) - 1 := by
       rw [Nat.cast_sub (by omega : 1 ≤ n)]; simp
     rw [hcast] at h3
-    -- h3 : (↑n : ℝ) - 1 = ↑m * ↑n → n - 1 = m * n in ℤ
     have h4 : (n : ℤ) - 1 = m * ↑n := by
       have : ((n : ℤ) : ℝ) - 1 = (m : ℝ) * (n : ℝ) := h3
       exact_mod_cast this
-    -- m * n = n - 1 with n ≥ 3: impossible since 0 < n-1 < n
-    -- m = 0 → n - 1 = 0 → n = 1, but n ≥ 3
-    -- m ≥ 1 → m * n ≥ n > n - 1
-    -- m ≤ -1 → m * n ≤ -n < 0 ≤ n - 1
     have hn_int : (3 : ℤ) ≤ ↑n := by exact_mod_cast hn
     rcases le_or_lt m 0 with hm | hm
     · rcases eq_or_lt_of_le hm with rfl | hm'
@@ -650,15 +603,14 @@ lemma angle_pair_not_both_eq (n : ℕ) (hn : 2 < n) (k : ℕ) :
     · have : m * (n : ℤ) ≥ ↑n := by nlinarith
       omega
   obtain ⟨m, hm | hm⟩ := hc
-  · -- Case: (n-1+k)*step = 2mπ + k*step → (n-1)*step = 2mπ
+  ·
     exact derive_impossible m (by linarith)
-  · -- Case: (n-1+k)*step = 2mπ - k*step
+  ·
     rw [Real.sin_eq_sin_iff] at hs
     obtain ⟨m', hm' | hm'⟩ := hs
-    · -- sin case 1: y = 2m'π + x → (n-1)*step = 2m'π
+    ·
       exact derive_impossible m' (by linarith)
-    · -- sin case 2: y = (2m'+1)π - x → x + y = (2m'+1)π
-      -- cos case 2: x + y = 2mπ → 2mπ = (2m'+1)π → 2m = 2m'+1 (impossible)
+    · -- The sum of the angles would be both an even and an odd multiple of π.
       have hsum1 : (↑k * angleStep n + (↑(n - 1) + ↑k) * angleStep n) =
           2 * ↑m * Real.pi := by linarith
       have hsum2 : (↑k * angleStep n + (↑(n - 1) + ↑k) * angleStep n) =
@@ -677,9 +629,7 @@ lemma angle_pair_not_both_eq (n : ℕ) (hn : 2 < n) (k : ℕ) :
 lemma leftOf_irrefl {b : Box} (hw : 0 < b.width) : ¬ leftOf b b := by
   intro h; unfold leftOf at h; linarith
 
-/-- Two opposite orientation constraints on the same nonempty selector
-    are contradictory. E.g., requiring atoms to be both left and right
-    of each other simultaneously is unsatisfiable. -/
+/-- On a nonempty selector, `left` and `right` conflict. -/
 theorem opposite_orientation_unsat (P : Program) (X : Selector₂)
     (hA : .orientation X .left ∈ P)
     (hB : .orientation X .right ∈ P)
@@ -687,10 +637,8 @@ theorem opposite_orientation_unsat (P : Program) (X : Selector₂)
     denotes P = ∅ := by
   apply unsat_empty
   intro R hWF hSat
-  -- Extract the satisfaction predicates (modelsC level)
   have hL : modelsC R (.orientation X .left) := hSat _ hA
   have hR : modelsC R (.orientation X .right) := hSat _ hB
-  -- Unfold to lift₂
   simp only [modelsC, sat_orientation] at hL hR
   obtain ⟨⟨a, b⟩, hab⟩ := hNE
   obtain ⟨ba, bb, hba, hbb, hLeft⟩ := hL hab
@@ -704,8 +652,7 @@ theorem opposite_orientation_unsat (P : Program) (X : Selector₂)
   obtain ⟨hw_b, _⟩ := hPos b bb hbb
   exact leftOf_asymm (le_of_lt hw_b) (le_of_lt hw_a) hLeft hRight
 
-/-- Above/below contradiction: requiring atoms to be both above and below
-    each other simultaneously is unsatisfiable. -/
+/-- On a nonempty selector, `above` and `below` conflict. -/
 theorem opposite_vertical_unsat (P : Program) (X : Selector₂)
     (hA : .orientation X .above ∈ P)
     (hB : .orientation X .below ∈ P)

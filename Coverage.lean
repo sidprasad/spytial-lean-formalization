@@ -3,10 +3,10 @@ import Main
 /-!
 # Atom coverage and refinement on a fixed datum
 
-`denotesOn A P` contains the well-formed realizations on the finite datum `A` that satisfy `P`.
-`D A P` contains the maximal ones under extension. The atom coverage theorem characterizes
-their domains. Adding a constraint filters `denotesOn A P`. When the visible atoms stay
-the same, it also filters `D A P`.
+`denotesOn A P` contains the well-formed realizations of `P` on the finite datum `A`.
+`D A P` takes the maximal ones. The proof of `coverage_iff_maximal` shows why
+maximality suffices to give every unhidden atom a box, including atoms that
+no selector mentions.
 -/
 
 namespace Spytial
@@ -35,11 +35,11 @@ theorem denotesOn_compose (A : Finset Atom) (P Q : Program) :
   unfold denotesOn
   rw [compose_eq_inter, Set.inter_inter_distrib_right]
 
-/-- Every box of R' occurs unchanged at the same atom in R. -/
+/-- `R'` is a restriction of `R` if they agree on every atom in the domain of `R'`. -/
 def Restricts (R' R : Realization) : Prop :=
   ∀ a b, R' a = some b → R a = some b
 
-/-- No satisfying extension on this datum can add a box while retaining all old boxes. -/
+/-- A satisfying realization on `A` with no proper satisfying extension on `A`. -/
 def MaximalOn (A : Finset Atom) (P : Program) (R : Realization) : Prop :=
   R ∈ denotesOn A P ∧ ∀ T ∈ denotesOn A P, Restricts R T → T = R
 
@@ -87,10 +87,10 @@ lemma H_subset_atoms (P : Program) : H P ⊆ atoms_of_program P := by
 
 /-! ## Extending a realization on a finite datum
 
-Bound all old right edges by one rational number. Place new unit boxes strictly to
-its right, with their spacing determined by atom identifiers. Cap each old group
-boundary at the same bound. This preserves its exact membership, even if the old
-boundary extended arbitrarily far to the right.
+Choose a bound on the right edges of all existing boxes. A group boundary may
+extend past that bound, so first trim its right edge. We can then put the missing
+boxes to the right of the bound without placing any of them inside a group.
+Atom identifiers determine the spacing between the new boxes.
 -/
 
 section Extension
@@ -224,7 +224,7 @@ private lemma keep_pairs {L : List Atom} {k j : ℕ}
   exact ⟨⟨b, d, keep _ b x hb hx, keep _ d y hd hy, hh⟩,
          ⟨u, v, keep _ u x hu hx, keep _ v y hv hy, hvrel⟩⟩
 
-/-- The paths depend only on X. Keep R's rotation even if T uses a different one. -/
+/-- Both realizations use the same paths. For each path we can reuse the rotation from `R`. -/
 private lemma keep_cyclic {X : Selector₂} {rot : Rotation}
     (h : sat_cyclic R X rot) (ht : sat_cyclic T X rot) : sat_cyclic U X rot := by
   cases rot <;> simp only [sat_cyclic, sat_cyclic_cw, sat_cyclic_ccw] at h ht ⊢ <;>
@@ -348,7 +348,7 @@ theorem covered_none_iff (h : R ∈ D A P) (a : Atom) :
   rw [Option.ne_none_iff_exists', covered_visible_iff h]
   simp
 
-/-- Every omission in the datum has a matching hide rule, and every match is omitted. -/
+/-- A maximal realization omits an atom of the datum iff some hide rule selects it. -/
 theorem omitted_iff_hidden (h : R ∈ D A P) (ha : a ∈ A) :
     R a = none ↔ ∃ S, .hideatom S ∈ P ∧ a ∈ S := by
   simp only [covered_none_iff h, ha, not_true_eq_false, false_or, mem_H_iff]
@@ -361,7 +361,7 @@ theorem hide_effect (h : R ∈ D A P) {S : Selector₁}
   rw [covered_none_iff h', covered_none_iff h]
   simp [H, hiddenBy, or_comm, or_left_comm]
 
-/-- An isolated atom in the datum still gets a box. -/
+/-- Even an atom that no selector mentions gets a box in a maximal realization. -/
 theorem unmentioned_visible (h : R ∈ D A P) (ha : a ∈ A) (hu : a ∉ atoms_of_program P) :
     ∃ b, R a = some b :=
   (covered_visible_iff h a).mpr ⟨ha, fun hm => hu (H_subset_atoms P hm)⟩
@@ -410,7 +410,7 @@ theorem D_insert_size (A : Finset Atom) (P : Program) (w t : PosRat) (S : Select
     D A (insert (.size w t S) P) = D A P ∩ {R | sat_size R w t S} :=
   D_insert_of_same_visibility (by simp [H, hiddenBy])
 
-/-- Restriction of a realization away from the selected atoms. -/
+/-- Remove the boxes for atoms in `S` and leave all other boxes in place. -/
 def restrictAway (S : Selector₁) (R : Realization) : Realization :=
   fun a => if a ∈ S then none else R a
 
@@ -523,7 +523,7 @@ theorem hide_one_of_two {a c : Atom} (hne : c ≠ a) :
   exact ⟨R, hR, (covered_none_iff hR a).mpr (by simp),
     (covered_visible_iff hR c).mpr (by simp [hne, H])⟩
 
-/-- A size requirement and a hide rule cannot share an atom. -/
+/-- Sizing and hiding the same atom makes the program unsatisfiable. -/
 theorem size_hide_conflict {w t : PosRat} {S T : Selector₁}
     (hs : .size w t S ∈ P) (hh : .hideatom T ∈ P)
     (has : a ∈ S) (hat : a ∈ T) : D A P = ∅ := by
