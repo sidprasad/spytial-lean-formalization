@@ -42,16 +42,16 @@ namespace Spytial
     and `angle_pair_not_both_eq` (all proven). The multi-pair chirality
     argument is the remaining sorry. -/
 theorem cyclic_cw_ccw_unsat (P : Program) (X : Selector₂)
-    (hCW : ⟨.cyclic X .clockwise, .always⟩ ∈ P)
-    (hCCW : ⟨.cyclic X .counterclockwise, .always⟩ ∈ P)
+    (hCW : .cyclic X .clockwise ∈ P)
+    (hCCW : .cyclic X .counterclockwise ∈ P)
     (hNontriv : ∃ L ∈ maximalSimplePaths X, 2 < L.length) :
     denotes P = ∅ := by
   apply unsat_empty
   intro R hWF hSat
   obtain ⟨L, hLmem, hLlen⟩ := hNontriv
-  have hCWsat := hSat ⟨.cyclic X .clockwise, .always⟩ hCW
-  have hCCWsat := hSat ⟨.cyclic X .counterclockwise, .always⟩ hCCW
-  simp only [modelsQC, modelsC] at hCWsat hCCWsat
+  have hCWsat := hSat (.cyclic X .clockwise) hCW
+  have hCCWsat := hSat (.cyclic X .counterclockwise) hCCW
+  simp only [modelsC] at hCWsat hCCWsat
   have hCW_L := hCWsat L hLmem hLlen
   have hCCW_L := hCCWsat L hLmem (by rwa [List.length_reverse])
   -- hCW_L : ∃ k, k < L.length ∧ allPairs_ok R L k

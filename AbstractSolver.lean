@@ -1196,7 +1196,7 @@ structure SolverCtx where
   group₁_gid : Selector₁ → GroupId
   oracle : TrigOracle
 
-/-- The conjunctive part of a positive constraint. Cyclic choices and
+/-- The conjunctive part of a constraint. Cyclic choices and
     `group_outside_alternatives` are disjunctions handled separately. -/
 noncomputable def translate_constraint_conj (ctx : SolverCtx) :
     Constraint → List LinearIneq
@@ -1211,20 +1211,16 @@ noncomputable def translate_constraint_conj (ctx : SolverCtx) :
 /-- Translate an entire program's conjunctive constraints. -/
 noncomputable def translate_program_conj (ctx : SolverCtx) (P : Program) :
     List LinearIneq :=
-  P.toList.flatMap fun qc =>
-    match qc.holds with
-    | .always => translate_constraint_conj ctx qc.constraint
-    | .never  => []   -- negated constraints handled separately by the solver
+  P.toList.flatMap (translate_constraint_conj ctx)
 
 /-- Membership: translated inequalities for a constraint in P are in the program
     translation. This is the key sublist/containment lemma for composing
     per-constraint results into program-level theorems. -/
 lemma translate_constraint_mem_program (ctx : SolverCtx) (P : Program)
-    (qc : QualifiedConstraint) (hmem : qc ∈ P) (hmode : qc.holds = .always)
-    (ineq : LinearIneq) (hineq : ineq ∈ translate_constraint_conj ctx qc.constraint) :
-    ineq ∈ translate_program_conj ctx P := by
-  simp only [translate_program_conj]
-  exact List.mem_flatMap.mpr ⟨qc, Finset.mem_toList.mpr hmem, by rw [hmode]; exact hineq⟩
+    (c : Constraint) (hmem : c ∈ P)
+    (ineq : LinearIneq) (hineq : ineq ∈ translate_constraint_conj ctx c) :
+    ineq ∈ translate_program_conj ctx P :=
+  List.mem_flatMap.mpr ⟨c, Finset.mem_toList.mpr hmem, hineq⟩
 
 /-- **Solver soundness for orientation.**
     If the full program's linear system is strictly satisfied,
@@ -1232,50 +1228,42 @@ lemma translate_constraint_mem_program (ctx : SolverCtx) (P : Program)
 theorem solver_sound_orientation (ctx : SolverCtx) (P : Program) (σ : Assignment)
     (X : Selector₂) (d : Direction)
     (h_atoms : ∀ p ∈ X, p.1 ∈ ctx.atoms ∧ p.2 ∈ ctx.atoms)
-    (hmem : ⟨.orientation X d, .always⟩ ∈ P)
+    (hmem : .orientation X d ∈ P)
     (h_sat : ∀ ineq ∈ translate_program_conj ctx P, satisfies_ineq_strict σ ineq) :
     sat_orientation (reconstruct σ ctx.dims ctx.atoms) X d := by
   cases d with
   | right =>
     apply orientation_right_sound_strict ctx.dims X σ ctx.atoms h_atoms
     intro ineq hineq
-    exact h_sat _ (translate_constraint_mem_program ctx P _ hmem rfl ineq
-      (by simp only [translate_constraint_conj]; exact hineq))
+    exact h_sat _ (translate_constraint_mem_program ctx P _ hmem ineq hineq)
   | left =>
     apply orientation_left_sound_strict ctx.dims X σ ctx.atoms h_atoms
     intro ineq hineq
-    exact h_sat _ (translate_constraint_mem_program ctx P _ hmem rfl ineq
-      (by simp only [translate_constraint_conj]; exact hineq))
+    exact h_sat _ (translate_constraint_mem_program ctx P _ hmem ineq hineq)
   | below =>
     apply orientation_below_sound_strict ctx.dims X σ ctx.atoms h_atoms
     intro ineq hineq
-    exact h_sat _ (translate_constraint_mem_program ctx P _ hmem rfl ineq
-      (by simp only [translate_constraint_conj]; exact hineq))
+    exact h_sat _ (translate_constraint_mem_program ctx P _ hmem ineq hineq)
   | above =>
     apply orientation_above_sound_strict ctx.dims X σ ctx.atoms h_atoms
     intro ineq hineq
-    exact h_sat _ (translate_constraint_mem_program ctx P _ hmem rfl ineq
-      (by simp only [translate_constraint_conj]; exact hineq))
+    exact h_sat _ (translate_constraint_mem_program ctx P _ hmem ineq hineq)
   | directlyRight =>
     apply orientation_directlyRight_sound_strict ctx.dims X σ ctx.atoms h_atoms
     intro ineq hineq
-    exact h_sat _ (translate_constraint_mem_program ctx P _ hmem rfl ineq
-      (by simp only [translate_constraint_conj]; exact hineq))
+    exact h_sat _ (translate_constraint_mem_program ctx P _ hmem ineq hineq)
   | directlyLeft =>
     apply orientation_directlyLeft_sound_strict ctx.dims X σ ctx.atoms h_atoms
     intro ineq hineq
-    exact h_sat _ (translate_constraint_mem_program ctx P _ hmem rfl ineq
-      (by simp only [translate_constraint_conj]; exact hineq))
+    exact h_sat _ (translate_constraint_mem_program ctx P _ hmem ineq hineq)
   | directlyBelow =>
     apply orientation_directlyBelow_sound_strict ctx.dims X σ ctx.atoms h_atoms
     intro ineq hineq
-    exact h_sat _ (translate_constraint_mem_program ctx P _ hmem rfl ineq
-      (by simp only [translate_constraint_conj]; exact hineq))
+    exact h_sat _ (translate_constraint_mem_program ctx P _ hmem ineq hineq)
   | directlyAbove =>
     apply orientation_directlyAbove_sound_strict ctx.dims X σ ctx.atoms h_atoms
     intro ineq hineq
-    exact h_sat _ (translate_constraint_mem_program ctx P _ hmem rfl ineq
-      (by simp only [translate_constraint_conj]; exact hineq))
+    exact h_sat _ (translate_constraint_mem_program ctx P _ hmem ineq hineq)
 
 /-- **Solver soundness for alignment.**
     If the full program's linear system is strictly satisfied,
@@ -1283,7 +1271,7 @@ theorem solver_sound_orientation (ctx : SolverCtx) (P : Program) (σ : Assignmen
 theorem solver_sound_align (ctx : SolverCtx) (P : Program) (σ : Assignment)
     (X : Selector₂) (a : AlignDir)
     (h_atoms : ∀ p ∈ X, p.1 ∈ ctx.atoms ∧ p.2 ∈ ctx.atoms)
-    (hmem : ⟨.align X a, .always⟩ ∈ P)
+    (hmem : .align X a ∈ P)
     (h_sat : ∀ ineq ∈ translate_program_conj ctx P, satisfies_ineq_strict σ ineq) :
     sat_align (reconstruct σ ctx.dims ctx.atoms) X a := by
   cases a with
@@ -1291,27 +1279,25 @@ theorem solver_sound_align (ctx : SolverCtx) (P : Program) (σ : Assignment)
     apply align_horizontal_sound X σ ctx.dims ctx.atoms h_atoms
     intro ineq hineq
     exact strict_implies_nonstrict σ ineq (h_sat _
-      (translate_constraint_mem_program ctx P _ hmem rfl ineq
-        (by simp only [translate_constraint_conj]; exact hineq)))
+      (translate_constraint_mem_program ctx P _ hmem ineq hineq))
   | vertical =>
     apply align_vertical_sound X σ ctx.dims ctx.atoms h_atoms
     intro ineq hineq
     exact strict_implies_nonstrict σ ineq (h_sat _
-      (translate_constraint_mem_program ctx P _ hmem rfl ineq
-        (by simp only [translate_constraint_conj]; exact hineq)))
+      (translate_constraint_mem_program ctx P _ hmem ineq hineq))
 
 /-- **Solver completeness for orientation.**
-    If a realization is in ⟦P⟧ and P contains an orientation constraint with
-    `holds: always`, the extracted assignment satisfies the emitted system. -/
+    If a realization is in ⟦P⟧ and P contains an orientation constraint,
+    the extracted assignment satisfies the emitted system. -/
 theorem solver_complete_orientation (dims : DimCtx) (X : Selector₂) (d : Direction)
     (P : Program) (R : Realization)
     (h_R : R ∈ denotes P)
     (h_dims : ∀ a b, R a = some b → b.width = dims.width a ∧ b.height = dims.height a)
-    (hmem : ⟨.orientation X d, .always⟩ ∈ P) :
+    (hmem : .orientation X d ∈ P) :
     ∀ ineq ∈ translate_orientation dims X d,
       satisfies_ineq (extract_assignment R) ineq := by
   have hsat := h_R.2 _ hmem
-  simp only [modelsQC, modelsC] at hsat
+  simp only [modelsC] at hsat
   cases d with
   | right => exact orientation_right_complete dims X R h_dims hsat
   | left => exact orientation_left_complete dims X R h_dims hsat
@@ -1323,16 +1309,16 @@ theorem solver_complete_orientation (dims : DimCtx) (X : Selector₂) (d : Direc
   | directlyAbove => exact orientation_directlyAbove_complete dims X R h_dims hsat
 
 /-- **Solver completeness for alignment.**
-    If a realization is in ⟦P⟧ and P contains an alignment constraint with
-    `holds: always`, the extracted assignment satisfies the emitted system. -/
+    If a realization is in ⟦P⟧ and P contains an alignment constraint,
+    the extracted assignment satisfies the emitted system. -/
 theorem solver_complete_align (X : Selector₂) (a : AlignDir) (dims : DimCtx)
     (P : Program) (R : Realization)
     (h_R : R ∈ denotes P)
-    (hmem : ⟨.align X a, .always⟩ ∈ P) :
+    (hmem : .align X a ∈ P) :
     ∀ ineq ∈ translate_align X a,
       satisfies_ineq (extract_assignment R) ineq := by
   have hsat := h_R.2 _ hmem
-  simp only [modelsQC, modelsC] at hsat
+  simp only [modelsC] at hsat
   cases a with
   | horizontal => exact align_horizontal_complete X R dims hsat
   | vertical => exact align_vertical_complete X R dims hsat
