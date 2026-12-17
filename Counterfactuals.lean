@@ -1,20 +1,13 @@
 /-
 # Foundations for counterfactual diagrams
 
-Section 1 treats any downward-closed feasibility predicate. QuickXplain.lean proves the
-conflict extractor correct. GlobalCounterfactuals.lean applies the search to positional
-requirements with tight group boundaries and shared cyclic rotations.
-See Global.IsCounterfactual for the resulting diagrams.
+The search applies to any feasibility predicate closed under taking subsets.
+`first_repair_isMaximum` shows that the first successful deletion budget yields
+a feasible subset of maximum cardinality.
 
-Section 2 also records the special case of a fixed conjunction of primitive relations
-(BranchFeasible). It describes a single branch after all decisions have been made.
-
-`translate?` translates orientation, alignment, and cyclic constraints into diagram-element
-relations. `denotes_eq_translated` proves that translation preserves the program's denotation.
-Main defines the semantics of size, hiding, and grouping separately.
-
-`first_repair_isMaximum` proves that the first successful deletion budget yields a
-maximum-cardinality subset, given downward-closed feasibility and a valid conflict extractor.
+`BranchFeasible` specializes the search to a single solver branch. For a search
+that can reconsider those choices at each feasibility check, see `Global.recovery`
+in `GlobalCounterfactuals.lean`.
 -/
 
 import Main
@@ -26,7 +19,7 @@ namespace Spytial
 namespace Counterfactual
 
 --------------------------------------------------------------------------------
--- 1. MFS and IIS for an antimonotone feasibility predicate
+-- 1. Irreducible conflicts and feasible subsets
 --------------------------------------------------------------------------------
 
 section Generic
@@ -37,13 +30,12 @@ variable {α : Type*} [DecidableEq α] {Feas : Finset α → Prop}
 def Antimono (Feas : Finset α → Prop) : Prop :=
   ∀ ⦃S T : Finset α⦄, S ⊆ T → Feas T → Feas S
 
-/-- `I` is an **Irreducible Infeasible Subsystem** of `P`: an infeasible
-    subset that becomes feasible when any one element is removed. -/
+/-- An irreducible infeasible subsystem (IIS) becomes feasible
+when any one of its requirements is removed. -/
 def IsIIS (Feas : Finset α → Prop) (P I : Finset α) : Prop :=
   I ⊆ P ∧ ¬ Feas I ∧ ∀ c ∈ I, Feas (I.erase c)
 
-/-- `M` is a **Maximal Feasible Subset** of `P`: a feasible subset that
-    becomes infeasible when any other element of `P` is added. -/
+/-- A feasible subset of `P` is maximal if adding any omitted requirement makes it infeasible. -/
 def IsMFS (Feas : Finset α → Prop) (P M : Finset α) : Prop :=
   M ⊆ P ∧ Feas M ∧ ∀ c ∈ P, c ∉ M → ¬ Feas (insert c M)
 
@@ -79,7 +71,7 @@ theorem infeasible_iff_exists_iis (hmono : Antimono Feas) (P : Finset α) :
   · rintro ⟨I, hIP, hInf, _⟩ hF
     exact hInf (hmono hIP hF)
 
-/-- Each feasible subset of `P` is contained in an MFS of `P`. -/
+/-- Every feasible subset of `P` extends to a maximal one. -/
 theorem mfs_extends {P Q : Finset α} (hQP : Q ⊆ P) (hQ : Feas Q) :
     ∃ M, IsMFS Feas P M ∧ Q ⊆ M := by
   classical
@@ -103,7 +95,7 @@ theorem mfs_extends {P Q : Finset α} (hQP : Q ⊆ P) (hQ : Feas Q) :
   have hLe := hM_max (insert c M) hIns_in
   omega
 
-/-- If `P` is feasible, its only MFS is `P`. -/
+/-- A feasible set is its own unique maximal feasible subset. -/
 theorem mfs_eq_of_feasible (hmono : Antimono Feas) {P M : Finset α}
     (hP : Feas P) (hM : IsMFS Feas P M) : M = P := by
   by_contra hNe
@@ -111,16 +103,14 @@ theorem mfs_eq_of_feasible (hmono : Antimono Feas) {P M : Finset α}
     Finset.exists_of_ssubset (Finset.ssubset_iff_subset_ne.mpr ⟨hM.1, hNe⟩)
   exact hM.2.2 c hcP hcM (hmono (Finset.insert_subset_iff.mpr ⟨hcP, hM.1⟩) hP)
 
-/-- **Hitting set.** A feasible set does not contain an IIS: each IIS has
-    an element outside it. -/
+/-- A feasible set omits at least one member of every IIS. -/
 theorem feasible_hits_every_iis (hmono : Antimono Feas) {P K I : Finset α}
     (hK : Feas K) (hI : IsIIS Feas P I) : ∃ c ∈ I, c ∉ K := by
   by_contra hNo
   push_neg at hNo
   exact hI.2.1 (hmono hNo hK)
 
-/-- **Each dropped element is in a conflict.** An element of `P` that is
-    not in an MFS is in some IIS of `P`. -/
+/-- Each requirement omitted from a maximal feasible subset belongs to some IIS. -/
 theorem dropped_in_some_iis (hmono : Antimono Feas) {P M : Finset α} {c : α}
     (hM : IsMFS Feas P M) (hcP : c ∈ P) (hcM : c ∉ M) :
     ∃ I, IsIIS Feas P I ∧ c ∈ I := by
@@ -135,7 +125,7 @@ theorem dropped_in_some_iis (hmono : Antimono Feas) {P M : Finset α} {c : α}
     · exact hMem
   exact hI.2.1 (hmono hIM hM.2.1)
 
-/-- **An element in no conflict is kept.** -/
+/-- Every maximal feasible subset contains the requirements that belong to no IIS. -/
 theorem uncontested_kept (hmono : Antimono Feas) {P M : Finset α} {c : α}
     (hM : IsMFS Feas P M) (hcP : c ∈ P)
     (hFree : ∀ I, IsIIS Feas P I → c ∉ I) : c ∈ M := by
@@ -143,21 +133,19 @@ theorem uncontested_kept (hmono : Antimono Feas) {P M : Finset α} {c : α}
   obtain ⟨I, hI, hcI⟩ := dropped_in_some_iis hmono hM hcP hcM
   exact hFree I hI hcI
 
-/-- **The removal of one IIS is not sufficient.** If a second IIS is
-    disjoint from the first, the remainder is still infeasible. This is
-    why the diagram keeps a feasible set and does not remove one IIS. -/
+/-- Removing one conflict leaves any disjoint IIS intact. -/
 theorem iis_removal_insufficient (hmono : Antimono Feas) {P I₁ I₂ : Finset α}
     (hI₂ : IsIIS Feas P I₂) (hDisj : Disjoint I₁ I₂) : ¬ Feas (P \ I₁) :=
   fun hF => hI₂.2.1 (hmono
     (fun _ hc => Finset.mem_sdiff.mpr
       ⟨hI₂.1 hc, fun h => Finset.disjoint_left.mp hDisj h hc⟩) hF)
 
-/-- The most requirements that can hold on one fixed diagnostic branch. -/
+/-- No feasible subset of `P` contains more requirements than `M`. -/
 def IsMaximumFeasible (Feas : Finset α → Prop) (P M : Finset α) : Prop :=
   M ⊆ P ∧ Feas M ∧ ∀ S ⊆ P, Feas S → S.card ≤ M.card
 
-/-- A feasible leaf reachable by at most the given number of deletions. Each deletion
-    removes a member of an infeasible subset of the remaining requirements. -/
+/-- A search path ends as soon as the remaining set is feasible. Each step
+deletes one member of the current conflict and spends one unit of the budget. -/
 def RepairLeaf (Feas : Finset α → Prop) (conflict : Finset α → Finset α) :
     ℕ → Finset α → Finset α → Prop
   | 0, P, M => Feas P ∧ M = P
@@ -180,7 +168,7 @@ lemma repairLeaf_sound {k : ℕ} {P M : Finset α}
         · simp [Finset.erase_eq_of_notMem hm]
       exact ⟨hs.trans (P.erase_subset c), hf, by omega⟩
 
-/-- Every feasible target is contained in a leaf once its deletion budget is available. -/
+/-- If the budget covers deleting `P ∖ S`, some search path retains all of `S`. -/
 lemma repairLeaf_covers (mono : Antimono Feas)
     (valid : ∀ P, ¬ Feas P → conflict P ⊆ P ∧ ¬ Feas (conflict P))
     {P S : Finset α} (sub : S ⊆ P) (sat : Feas S) {k : ℕ} (budget : P.card ≤ S.card + k) :
@@ -200,8 +188,7 @@ lemma repairLeaf_covers (mono : Antimono Feas)
       obtain ⟨M, leaf, covers⟩ := ih sub' (by omega)
       exact ⟨M, Or.inr ⟨hf, c, hc, leaf⟩, covers⟩
 
-/-- Increasing the budget from zero returns a maximum-cardinality feasible subset at
-    the first successful budget, independently of the order of IIS members. -/
+/-- Every solution at the first successful budget retains as many requirements as possible. -/
 theorem first_repair_isMaximum (mono : Antimono Feas)
     (valid : ∀ P, ¬ Feas P → conflict P ⊆ P ∧ ¬ Feas (conflict P))
     {k : ℕ} {P M : Finset α} (leaf : RepairLeaf Feas conflict k P M)
@@ -214,8 +201,7 @@ theorem first_repair_isMaximum (mono : Antimono Feas)
   obtain ⟨T, hT, _⟩ := repairLeaf_covers mono valid hS hF (k := P.card - S.card) (by omega)
   exact first _ (by omega) ⟨T, hT⟩
 
-/-- If the empty set is feasible, the search has a successful budget at most
-    the size of the branch. Every leaf at the first such budget is optimal. -/
+/-- If the empty set is feasible, a budget of `P.card` suffices. The first success is optimal. -/
 theorem exists_first_repair (mono : Antimono Feas) (empty : Feas ∅)
     (valid : ∀ P, ¬ Feas P → conflict P ⊆ P ∧ ¬ Feas (conflict P)) (P : Finset α) :
     ∃ k ≤ P.card, (∃ M, RepairLeaf Feas conflict k P M) ∧
@@ -270,8 +256,7 @@ lemma rfeasible_empty (hWF : WF.Nonempty) : RFeasible ∅ :=
   let ⟨R, hR⟩ := hWF
   ⟨R, hR, fun _ hr => absurd hr (Finset.notMem_empty _)⟩
 
-/-- A fixed branch consists of distinct requirements. Each requirement is a conjunction
-    of primitive relations. All relations of a retained requirement must hold together. -/
+/-- On a fixed solver branch, each requirement is a conjunction of primitive relations. -/
 def BranchFeasible (P : Finset (Finset Rel)) : Prop := RFeasible (P.biUnion id)
 
 /-- A counterfactual for an infeasible branch realizes a maximum-cardinality
@@ -317,9 +302,8 @@ theorem counterfactual_violates_each_iis {P I : Finset (Finset Rel)} {R : Realiz
   obtain ⟨u, hu, omitted⟩ := branch_maximum_hits_iis maximum iis
   exact ⟨u, hu, fun h => omitted ((retained_iff_holds maximum realizes (iis.1 hu)).2 h)⟩
 
-/-- An outsider between two members cannot even graze the vertical span of
-the left member. This includes a box protruding through the top or bottom
-of the smallest enclosing rectangle. The argument works for either group form. -/
+/-- An outsider horizontally between two group members cannot overlap or touch
+the vertical span of the left member. -/
 theorem middle_violates_group_separation {R : Realization} {M : Set Atom}
     {a b c : Atom} {l m r : Box}
     (ha : a ∈ M) (hb : b ∉ M) (hc : c ∈ M)
@@ -346,7 +330,7 @@ theorem middle_violates_group_separation {R : Realization} {M : Set Atom}
   rcases fits.2 ⟨a, ha, c, hc, hac⟩ b hb m mb with left | right | above | below <;>
     linarith [l.width_pos, m.width_pos, r.width_pos]
 
-/-- The aligned three-box row from the paper is one instance of the separation result. -/
+/-- In a row of three aligned boxes, a group containing both ends must include the middle. -/
 theorem row_middle_violates_exact_group {R : Realization} {S : Selector₁}
     {a b c : Atom} {l m r : Box}
     (ha : a ∈ S) (hb : b ∉ S) (hc : c ∈ S)
@@ -549,13 +533,12 @@ theorem kept_disjunction_satisfied {K : Finset Rel} {u : Disjunction} (hu : Kept
   let ⟨alt, halt, hsub⟩ := hu
   ⟨alt, halt, fun r hr => hR.2 r (hsub hr)⟩
 
-/-- **A constraint with all its disjunctions kept is satisfied.** -/
+/-- Retaining a full alternative for each disjunction suffices to satisfy the constraint. -/
 theorem kept_constraint_satisfied {K : Finset Rel} {q : Constraint} {us : List Disjunction}
     (hsrc : translate? q = some us) (hq : ∀ u ∈ us, Kept K u) {R : Realization}
     (hR : R ∈ relDenotes K) : modelsC R q :=
   translate_sound hsrc (fun u hu => kept_disjunction_satisfied (hq u hu) hR)
 
-/-- **A violated constraint has a dropped disjunction.** -/
 theorem violated_has_dropped_disjunction {K : Finset Rel} {q : Constraint}
     {us : List Disjunction} (hsrc : translate? q = some us) {R : Realization}
     (hR : R ∈ relDenotes K) (hViol : ¬ modelsC R q) : ∃ u ∈ us, ¬ Kept K u := by
@@ -664,14 +647,8 @@ theorem directlyRight_partial_keep (a b : Atom) (hab : a ≠ b) :
       rw [Finset.card_pair (by simp)]
       exact Nat.le_of_lt_succ (smaller.trans_le Finset.card_le_three)
 
-/-- **A part is kept, a part is dropped.** Let the program be the one
-    constraint "`a` is left of `b` and `b` is left of `a`", with `a ≠ b`.
-    It generates the two relations `leftOfRel a b` and `leftOfRel b a`.
-
-    * At the constraint level, the only MFS is empty: the
-      diagram shows nothing of the constraint.
-    * At the diagram element level, each MFS keeps one relation and
-      drops the other. -/
+/-- A single `right` constraint selects both `(a, b)` and `(b, a)`. Dropping the
+constraint loses both relations. Repairing the relations individually keeps one. -/
 theorem partial_keep (a b : Atom) (hab : a ≠ b) :
     (∀ M, IsMFS (fun P : Program => (denotes P).Nonempty)
         {.orientation {(a, b), (b, a)} .right} M → M = ∅) ∧
