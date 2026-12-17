@@ -111,27 +111,30 @@ directly can lose valid results when the programs hide different atoms.
 
 ## Counterfactuals
 
-Suppose we ask that `b` lie both to the left of `a` and directly to its right.
-The two orders conflict. The horizontal alignment required by `directlyRight`
-can still hold. [`directlyRight_partial_keep`](Counterfactuals.lean#L642) shows
-how to keep that alignment together with the first ordering.
+Fix the datum `A` and background constraints `B`, including size and visibility.
+A set of positional requirements is [feasible](GlobalCounterfactuals.lean#L43)
+if some drawing in `D A B` satisfies them together. Each feasibility test
+can choose a different drawing and a new rotation for each cyclic fragment.
 
-[Counterfactuals.lean](Counterfactuals.lean) fixes the solver branch used to
-report a conflict. A counterfactual satisfies a **maximum-cardinality feasible
-subset** of the requirements on that branch. A single source constraint can
-contribute several requirements, as `directlyRight` does above.
+[QuickXplain](https://cdn.aaai.org/AAAI/2004/AAAI04-027.pdf) finds an
+[irreducible infeasible subsystem](QuickXplain.lean#L103) (IIS).
+Removing any one member makes it feasible. See also
+[Rodler’s correctness proof](https://doi.org/10.1007/s10462-022-10149-w).
 
-An **irreducible infeasible subsystem** (IIS) is an infeasible set of
-requirements that becomes feasible upon removing any one member. Every
-counterfactual [violates at least one requirement from each IIS](Counterfactuals.lean#L313)
-and [retains every requirement that belongs to no IIS](Counterfactuals.lean#L139).
+A repair must [hit every IIS](QuickXplain.lean#L119).
+Given a feasible background and a conclusive feasibility test, the
+[first successful deletion budget](GlobalCounterfactuals.lean#L85)
+yields a minimum repair. The counterfactual drawing satisfies a maximum
+number of requirements. It [violates at least one requirement from every
+IIS](GlobalCounterfactuals.lean#L70) and
+[preserves every requirement outside all IISes](GlobalCounterfactuals.lean#L78).
 
-For orientation, alignment, and cyclic order, [translation into spatial
-relations preserves the program’s denotation](Counterfactuals.lean#L533).
-Searching in order of increasing deletion budget yields a [maximum-cardinality
-feasible subset at the first successful budget](Counterfactuals.lean#L205).
-This assumes that subsets of feasible sets are feasible and that the conflict
-extractor returns an infeasible subset whenever its input is infeasible.
+[Translation preserves the program’s denotation](GlobalCounterfactuals.lean#L285)
+for orientation, alignment, cyclic order and groups with visible members.
+Group exclusions use the [tightest bounding box](GroupBounds.lean#L77).
+All pairwise comparisons for one cycle share a rotation. Changing the
+starting atom [preserves satisfaction](CyclicRotation.lean#L81)
+and [leaves the requirements unchanged](GlobalCounterfactuals.lean#L135).
 
 ## Check the proofs
 
@@ -143,7 +146,7 @@ lake exe cache get
 lake build
 ```
 
-The default build checks `Main`, `Coverage`, `Spatial`, and `Counterfactuals`.
+The default build checks the spatial semantics and counterfactual proofs.
 [CyclicConjecture.lean](CyclicConjecture.lean) contains an open conjecture
 about requiring both cyclic orders on the same selector. It is separate
 from the default build.
@@ -152,8 +155,7 @@ To inspect the statements and the axioms used by a proof, save this as
 `Check.lean` in the repository root and run `lake lean Check.lean`.
 
 ```lean
-import Spatial
-import Counterfactuals
+import GlobalCounterfactuals
 open Spytial
 
 #check Spatial.default_diagram
@@ -166,4 +168,8 @@ open Spytial
 #check D_insert_hide
 #print axioms D_insert_hide
 #check Counterfactual.directlyRight_partial_keep
+#check group_iff_tight
+#check Counterfactual.Global.cycleRequirements_rotate
+#check Counterfactual.Global.recovery
+#print axioms Counterfactual.Global.recovery
 ```
