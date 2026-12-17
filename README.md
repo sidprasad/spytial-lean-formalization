@@ -130,9 +130,10 @@ Every drawing of `Q` satisfies all the rules of `P`. Apply `complete_coverage`
 to that partial solution of `P` to restore the atoms hidden by the added rules.
 Choose an upper bound on the existing right edges. Cap each group boundary at this
 bound and place the restored atoms farther right in disjoint unit boxes.
-This preserves group membership for unary groups and for each binary key,
-even when the key itself has no box. Both cyclic directions keep the same
-rotation on every eligible maximal path.
+The cap keeps all members inside. An old outsider stays strictly separated,
+and every restored box lies strictly to the right of the cap. This works
+independently for each binary key, even when the key itself has no box.
+Both cyclic directions keep the same rotation on every eligible maximal path.
 
 When `P ⊆ Q` and the visible sets agree, `D_subset_of_same_visibility` gives
 `D A Q ⊆ D A P` for arbitrary qualifiers. Equality of `H P` and `H Q` suffices
@@ -150,12 +151,26 @@ These theorems concern atom boxes in successful spatial realizations. They
 assume the atom is already present in the supplied datum. They do not cover
 host extraction, projection, fields, arrows, or perceptual salience. Positive
 rational dimensions exclude zero area but give no minimum size in pixels.
-Renderer flags such as `hideDisconnected` and `hideDisconnectedBuiltIns` can
-remove atoms independently of `hideAtom` and are outside this model.
+The spatial language modeled here has one operation for hiding atoms,
+`hideatom`. Renderer-specific filtering is outside this language.
 
-Group membership in [Main.lean](Main.lean) uses full box containment. A
-nonmember may partially intersect the group boundary. A semantics requiring
-disjointness from every nonmember needs a separate argument.
+### Group boundaries
+
+Unary and keyed groups share `groupFits` in [Main.lean](Main.lean). A group
+of two or more members must contain every member box and leave each displayed
+nonmember strictly to its left, right, above, or below (`outside`). Crossing
+or touching the boundary fails. Empty selections impose no requirement.
+A singleton needs its member's box and uses ordinary box non-overlap.
+
+For example, place two members at `[0,1] × [0,2]` and `[4,5] × [0,2]`.
+The nonmember `[2,3] × [1,3]` misses both members but crosses the bottom of
+every tight enclosing rectangle. Enlarging the rectangle cannot separate it.
+`middle_violates_group_separation` proves the obstruction for both group forms.
+
+In [AbstractSolver.lean](AbstractSolver.lean), the member inequalities are
+conjunctive. Each displayed outsider adds a choice of four strict inequalities.
+`group_outside_iff` proves that this choice is equivalent to `outside`.
+Run `lake build AbstractSolver` to check the solver proofs.
 
 ### Relation to the original semantics
 

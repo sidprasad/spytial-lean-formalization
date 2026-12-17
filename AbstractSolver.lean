@@ -115,6 +115,20 @@ noncomputable def translate_align (X : Selector₂) : AlignDir → List LinearIn
   | .horizontal => X.toList.map fun (a, b) => LinearIneq.eq (.y a) (.y b)
   | .vertical   => X.toList.map fun (a, b) => LinearIneq.eq (.x a) (.x b)
 
+/-- The four alternatives for a displayed nonmember of a group with at least two
+members. One inequality must hold strictly. The member inequalities are conjunctive. -/
+def group_outside_alternatives (dims : DimCtx) (gid : GroupId) (a : Atom) : List LinearIneq :=
+  [ .le (.x a) (dims.width a) (.gLeft gid),
+    .le (.gRight gid) 0 (.x a),
+    .le (.y a) (dims.height a) (.gTop gid),
+    .le (.gBot gid) 0 (.y a) ]
+
+theorem group_outside_iff (dims : DimCtx) (gid : GroupId) (σ : Assignment) (a : Atom) :
+    outside ⟨σ (.gLeft gid), σ (.gTop gid), σ (.gRight gid), σ (.gBot gid)⟩
+      ⟨σ (.x a), σ (.y a), dims.width a, dims.height a, dims.width_pos a, dims.height_pos a⟩ ↔
+    ∃ i ∈ group_outside_alternatives dims gid a, satisfies_ineq_strict σ i := by
+  simp [group_outside_alternatives, outside, satisfies_ineq_strict, or_and_right, exists_or]
+
 /-- Translate a unary group constraint (group₁) to bounding-box containment inequalities. -/
 noncomputable def translate_group₁ (dims : DimCtx) (S : Selector₁) (gid : GroupId) :
     List LinearIneq :=
@@ -451,32 +465,12 @@ theorem align_vertical_sound
 theorem group₁_sound
     (dims : DimCtx) (S : Selector₁) (gid : GroupId) (σ : Assignment) (atoms : Finset Atom)
     (h_atoms_S : ∀ a ∈ S, a ∈ atoms)
-    (h_atoms_only : ∀ a ∈ atoms, a ∉ S →
-      ¬ (σ (.gLeft gid) ≤ σ (.x a) ∧
-         σ (.gTop gid)  ≤ σ (.y a) ∧
-         σ (.x a) + dims.width a  ≤ σ (.gRight gid) ∧
-         σ (.y a) + dims.height a ≤ σ (.gBot gid)))
+    (h_outside : (S : Set Atom).Nontrivial → ∀ a ∈ atoms, a ∉ S →
+      ∃ i ∈ group_outside_alternatives dims gid a, satisfies_ineq_strict σ i)
     (h_sat : ∀ ineq ∈ translate_group₁ dims S gid, satisfies_ineq σ ineq) :
     sat_group₁_core (reconstruct σ dims atoms) S := by
-  refine ⟨⟨σ (.gLeft gid), σ (.gTop gid), σ (.gRight gid), σ (.gBot gid)⟩, ?_⟩
-  intro a
-  constructor
-  · -- Forward: contained in boundary → a ∈ S
-    intro ⟨b, hRa, hContains⟩
-    by_contra hNotS
-    by_cases hmem : a ∈ atoms
-    · -- a ∈ atoms, get box info
-      have hbox := reconstruct_some σ dims atoms a hmem
-      rw [hbox] at hRa
-      cases hRa
-      simp only [contains] at hContains
-      exact h_atoms_only a hmem hNotS hContains
-    · -- a ∉ atoms, reconstruct gives none
-      have := reconstruct_none σ dims atoms a hmem
-      rw [this] at hRa
-      exact Option.noConfusion hRa
-  · -- Reverse: a ∈ S → contained in boundary
-    intro haS
+  refine ⟨⟨σ (.gLeft gid), σ (.gTop gid), σ (.gRight gid), σ (.gBot gid)⟩, ?_, ?_⟩
+  · intro a haS
     have ha := h_atoms_S a haS
     refine ⟨⟨σ (.x a), σ (.y a), dims.width a, dims.height a, dims.width_pos a, dims.height_pos a⟩,
             reconstruct_some σ dims atoms a ha, ?_⟩
@@ -505,6 +499,13 @@ theorem group₁_sound
       exact List.mem_flatMap.mpr ⟨a, h_in_list, by simp⟩
     simp only [satisfies_ineq] at h1 h2 h3 h4
     exact ⟨by linarith, by linarith, h3, h4⟩
+  · intro hS a ha b hb
+    by_cases hmem : a ∈ atoms
+    · rw [reconstruct_some σ dims atoms a hmem] at hb
+      cases hb
+      exact (group_outside_iff dims gid σ a).mpr (h_outside hS a hmem ha)
+    · rw [reconstruct_none σ dims atoms a hmem] at hb
+      cases hb
 
 --------------------------------------------------------------------------------
 -- Completeness: Assignment extraction from Realization
@@ -713,17 +714,20 @@ theorem align_vertical_complete
 -- Completeness: Group₂
 --------------------------------------------------------------------------------
 
-/-- Group₂ completeness: if `sat_group₂_core R X` holds and `gids` is injective,
-    then a suitable assignment satisfies the emitted bounding-box inequalities.
+/-- The same assignment satisfies the member inequalities and a strict separating
+    alternative for every displayed outsider at each nontrivial key.
 
     Injectivity of `gids` is natural: in the solver, each key atom's group
     gets a distinct GroupId, so the group bounding-box variables are independent. -/
-theorem group₂_complete
+theorem group₂_complete_with_separation
     (dims : DimCtx) (X : Selector₂) (R : Realization) (gids : Atom → GroupId)
     (h_dims : ∀ a b, R a = some b → b.width = dims.width a ∧ b.height = dims.height a)
     (h_inj : Function.Injective gids)
     (h_sat : sat_group₂_core R X) :
-    ∃ σ, ∀ ineq ∈ translate_group₂ dims X gids, satisfies_ineq σ ineq := by
+    ∃ σ, (∀ ineq ∈ translate_group₂ dims X gids, satisfies_ineq σ ineq) ∧
+      ∀ k ∈ firstOf X, {a | (k, a) ∈ X}.Nontrivial →
+        ∀ a, (k, a) ∉ X → ∀ b, R a = some b →
+          ∃ i ∈ group_outside_alternatives dims (gids k) a, satisfies_ineq_strict σ i := by
   classical
   obtain ⟨fam, hfam⟩ := h_sat
   -- Build assignment: atom coords from R, group vars from fam via gids⁻¹
@@ -734,14 +738,22 @@ theorem group₂_complete
     | .gTop g   => if h : ∃ a, gids a = g then (fam h.choose).y_tl else 0
     | .gRight g => if h : ∃ a, gids a = g then (fam h.choose).x_br else 0
     | .gBot g   => if h : ∃ a, gids a = g then (fam h.choose).y_br else 0
-  refine ⟨σ, fun ineq hineq => ?_⟩
+  refine ⟨σ, fun ineq hineq => ?_, ?separated⟩
+  case separated =>
+    intro k hk hM a ha b hb
+    obtain ⟨hw, hh⟩ := h_dims a b hb
+    have hex : ∃ j, gids j = gids k := ⟨k, rfl⟩
+    have hkey : hex.choose = k := h_inj hex.choose_spec
+    apply (group_outside_iff dims (gids k) σ a).mp
+    simpa only [outside, σ, dif_pos hex, hkey, hb, ← hw, ← hh] using
+      (hfam k hk).2 hM a ha b hb
   simp only [translate_group₂] at hineq
   obtain ⟨⟨a, b⟩, hab, hineq_mem⟩ := List.mem_flatMap.mp hineq
   have hab' := Finset.mem_toList.mp hab
   have ha_first : a ∈ firstOf X := by
     simp only [firstOf, Finset.mem_image]
     exact ⟨⟨a, b⟩, hab', rfl⟩
-  have hcontains := (hfam a ha_first b).mpr hab'
+  have hcontains := (hfam a ha_first).1 b hab'
   obtain ⟨bb, hRb, hcont⟩ := hcontains
   simp only [contains] at hcont
   obtain ⟨hx_left, hy_top, hx_right, hy_bot⟩ := hcont
@@ -770,6 +782,16 @@ theorem group₂_complete
   · simp only [satisfies_ineq]; rw [σ_yb, σ_gTop]; linarith
   · simp only [satisfies_ineq]; rw [σ_xb, σ_gRight]; linarith
   · simp only [satisfies_ineq]; rw [σ_yb, σ_gBot]; linarith
+
+/-- The conjunctive part of keyed group completeness. -/
+theorem group₂_complete
+    (dims : DimCtx) (X : Selector₂) (R : Realization) (gids : Atom → GroupId)
+    (h_dims : ∀ a b, R a = some b → b.width = dims.width a ∧ b.height = dims.height a)
+    (h_inj : Function.Injective gids)
+    (h_sat : sat_group₂_core R X) :
+    ∃ σ, ∀ ineq ∈ translate_group₂ dims X gids, satisfies_ineq σ ineq := by
+  obtain ⟨σ, hs, _⟩ := group₂_complete_with_separation dims X R gids h_dims h_inj h_sat
+  exact ⟨σ, hs⟩
 
 --------------------------------------------------------------------------------
 -- Cyclic Soundness/Completeness
@@ -1174,8 +1196,8 @@ structure SolverCtx where
   group₁_gid : Selector₁ → GroupId
   oracle : TrigOracle
 
-/-- A conjunctive translation of a single positive constraint.
-    Cyclic constraints produce disjunctions (handled separately). -/
+/-- The conjunctive part of a positive constraint. Cyclic choices and
+    `group_outside_alternatives` are disjunctions handled separately. -/
 noncomputable def translate_constraint_conj (ctx : SolverCtx) :
     Constraint → List LinearIneq
   | .orientation X d => translate_orientation ctx.dims X d
@@ -1331,6 +1353,7 @@ section Soundness
 #check orientation_directlyAbove_sound_strict
 #check align_horizontal_sound
 #check align_vertical_sound
+#check group_outside_iff
 #check group₁_sound
 end Soundness
 
@@ -1347,6 +1370,7 @@ section Completeness
 #check align_horizontal_complete
 #check align_vertical_complete
 #check group₂_complete
+#check group₂_complete_with_separation
 end Completeness
 
 -- UNSAT soundness: all 8 directions

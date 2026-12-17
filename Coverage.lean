@@ -205,19 +205,22 @@ private lemma fill_WF (hw : R ∈ WF) (hx : BoundedRight R x) (S : Finset Atom) 
 private def cap (x : ℚ) (g : GroupBoundary) : GroupBoundary :=
   {g with x_br := min g.x_br x}
 
-private lemma fill_contains (hx : BoundedRight R x) (S : Finset Atom) (g : GroupBoundary)
-    (a : Atom) :
-    (∃ b, fill R S x a = some b ∧ contains (cap x g) b) ↔
-      ∃ b, R a = some b ∧ contains g b := by
+/-- Capping the right edge never cuts through a member or brings an old outsider
+inside. Newly placed boxes are strictly to the right of the capped boundary. -/
+private lemma fill_group (hx : BoundedRight R x) (S : Finset Atom)
+    {M : Set Atom} {g : GroupBoundary} (h : groupFits R M g) :
+    groupFits (fill R S x) M (cap x g) := by
   constructor
-  · rintro ⟨b, hb, hl, ht, hr, hd⟩
-    obtain ⟨hg, hbnd⟩ := le_min_iff.mp hr
-    rcases fill_origin hb with ho | rfl
-    · exact ⟨b, ho, hl, ht, hg, hd⟩
-    · exact False.elim ((not_lt_of_ge hbnd)
-        ((fresh_right x a).trans (lt_add_of_pos_right _ (fresh x a).width_pos)))
-  · rintro ⟨b, hb, hl, ht, hr, hd⟩
+  · intro a ha
+    obtain ⟨b, hb, hl, ht, hr, hd⟩ := h.1 a ha
     exact ⟨b, fill_restricts R S x a b hb, hl, ht, le_min hr (hx a b hb), hd⟩
+  · intro hM a ha b hb
+    rcases fill_origin hb with old | rfl
+    · rcases h.2 hM a ha b old with left | right | vertical
+      · exact .inl left
+      · exact .inr (.inl (lt_of_le_of_lt (min_le_left _ _) right))
+      · exact .inr (.inr vertical)
+    · exact .inr (.inl (lt_of_le_of_lt (min_le_right _ _) (fresh_right x a)))
 
 end Extension
 
@@ -267,11 +270,10 @@ private lemma fill_models {x : ℚ} (hx : BoundedRight R' x)
   | cyclic X rot => exact hr.preserves_cyclic hc
   | group₁ T =>
     obtain ⟨g, hg⟩ := hc
-    exact ⟨cap x g, fun a => (fill_contains hx S g a).trans (hg a)⟩
+    exact ⟨cap x g, fill_group hx S hg⟩
   | group₂ X _ =>
     obtain ⟨fam, hf⟩ := hc
-    exact ⟨fun k => cap x (fam k), fun k hk a =>
-      (fill_contains hx S (fam k) a).trans (hf k hk a)⟩
+    exact ⟨fun k => cap x (fam k), fun k hk => fill_group hx S (hf k hk)⟩
   | hideatom T =>
     intro a ha
     have hh : a ∈ H P := Finset.mem_biUnion.mpr ⟨_, hq, ha⟩
@@ -419,24 +421,19 @@ theorem never_group_counterexample (a : Atom) :
   have hempty : D {a} P = ∅ := by
     apply Set.eq_empty_of_forall_notMem
     intro R hR
-    have hvis : ∀ c, (∃ b, R c = some b) ↔ c = a := by
-      simpa [Covers, P, H, hiddenBy] using hR.2.2
-    obtain ⟨b, hb⟩ := (hvis a).mpr rfl
+    obtain ⟨b, hb⟩ := (covered_visible_iff hR a).mpr (by simp [P, H, hiddenBy])
     have hn : ¬ sat_group₁_core R {a} :=
       hR.2.1 ⟨.group₁ {a}, .never⟩ (Finset.mem_singleton_self _)
     apply hn
-    refine ⟨⟨b.x_tl, b.y_tl, b.x_tl + b.width, b.y_tl + b.height⟩, ?_⟩
-    intro c
-    rw [Finset.mem_singleton]
-    constructor
-    · rintro ⟨d, hd, _⟩
-      exact (hvis c).mp ⟨d, hd⟩
-    · rintro rfl
+    refine ⟨⟨b.x_tl, b.y_tl, b.x_tl + b.width, b.y_tl + b.height⟩, ?_, ?_⟩
+    · intro c hc
+      obtain rfl := Finset.mem_singleton.mp hc
       exact ⟨b, hb, by simp [contains]⟩
+    · simp
   have hblank : blank ∈ D {a} Q := by
     have hg : ¬ sat_group₁_core blank {a} := by
       rintro ⟨g, h⟩
-      simpa [blank] using (h a).mpr (Finset.mem_singleton_self _)
+      simpa [blank] using h.1 a (Finset.mem_singleton_self _)
     refine ⟨blank_WF, ?_, ?_⟩
     · simp [Q, P, modelsP, modelsNegC, modelsC, hg, sat_hide, blank]
     · simp [Q, P, Covers, H, hiddenBy, blank]

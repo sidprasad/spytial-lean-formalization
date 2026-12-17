@@ -54,6 +54,11 @@ def contains (g : GroupBoundary) (b : Box) : Prop :=
   g.x_tl ≤ b.x_tl ∧ g.y_tl ≤ b.y_tl ∧
   b.x_tl + b.width ≤ g.x_br ∧ b.y_tl + b.height ≤ g.y_br
 
+/-- Strict separation along one axis. Even touching the group boundary fails. -/
+def outside (g : GroupBoundary) (b : Box) : Prop :=
+  b.x_tl + b.width < g.x_tl ∨ g.x_br < b.x_tl ∨
+  b.y_tl + b.height < g.y_tl ∨ g.y_br < b.y_tl
+
 
 /- well-formed realizations  -/
 def overlap (a b : Box) : Prop :=
@@ -171,29 +176,21 @@ def sat_align (R : Realization) : Selector₂ → AlignDir → Prop
 -- Groups
 --------------------------
 
-/-- Unary grouping core (GRP1): the tightest boundary containing exactly
-    the selected atoms' boxes.
+/-- All members have boxes. A group of two or more has a boundary that every
+displayed nonmember must lie strictly outside. Empty selections impose no
+condition. Singletons use their own box and ordinary box non-overlap. -/
+def groupFits (R : Realization) (M : Set Atom) (g : GroupBoundary) : Prop :=
+  (∀ a ∈ M, ∃ b, R a = some b ∧ contains g b) ∧
+  (M.Nontrivial → ∀ a ∉ M, ∀ b, R a = some b → outside g b)
 
-   Minimality bit commented out:
-    Each edge of `g` is flush with some box,
-    ensuring `g` is the smallest such rectangle. -/
+/-- A unary selector supplies the members of one group. -/
 def sat_group₁_core (R : Realization) (S : Selector₁) : Prop :=
-  ∃ g : GroupBoundary,
-    (∀ a, ((∃ b, R a = some b ∧ contains g b) ↔ a ∈ S))
-    -- ∧
-    -- (S.Nonempty →
-    --   (∃ a ∈ S, ∃ b, R a = some b ∧ g.x_tl = b.x_tl) ∧
-    --   (∃ a ∈ S, ∃ b, R a = some b ∧ g.y_tl = b.y_tl) ∧
-    --   (∃ a ∈ S, ∃ b, R a = some b ∧ g.x_br = b.x_tl + b.width) ∧
-    --   (∃ a ∈ S, ∃ b, R a = some b ∧ g.y_br = b.y_tl + b.height))
+  ∃ g, groupFits R S g
 
-
-
-/-- Binary grouping core (GRP2): one boundary per key `a` contains exactly the boxes of pairs `(a,b) ∈ X`. -/
+/-- Apply the same condition independently at each key. A key need not have a box. -/
 def sat_group₂_core (R : Realization) (X : Selector₂) : Prop :=
   ∃ fam : Atom → GroupBoundary,
-    ∀ a ∈ firstOf X,
-      ∀ b, ((∃ bb, R b = some bb ∧ contains (fam a) bb) ↔ (a,b) ∈ X)
+    ∀ k ∈ firstOf X, groupFits R {a | (k, a) ∈ X} (fam k)
 
 ---- Cyclic -------
 
