@@ -3,7 +3,7 @@
 
 Section 1 treats any downward-closed feasibility predicate. QuickXplain.lean proves the
 conflict extractor correct. GlobalCounterfactuals.lean applies the search to positional
-requirements with existentially chosen group boundaries and shared cyclic rotations.
+requirements with tight group boundaries and shared cyclic rotations.
 See Global.IsCounterfactual for the resulting diagrams.
 
 Section 2 also records the special case of a fixed conjunction of primitive relations

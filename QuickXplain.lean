@@ -3,9 +3,9 @@ import Counterfactuals
 /-!
 # Computing a conflict and its repair
 
-QuickXplain takes an ordered list of candidates. Its feasibility oracle must give a correct
-verdict on every call. A caller with an inconclusive check must abort diagnosis. The proofs
-below are independent of which IIS is returned when several are available.
+[Junker's QuickXplain](https://cdn.aaai.org/AAAI/2004/AAAI04-027.pdf) finds one irreducible
+conflict given a conclusive feasibility test.
+See [Rodler's correctness proof](https://doi.org/10.1007/s10462-022-10149-w).
 -/
 
 namespace Spytial.Counterfactual
@@ -87,8 +87,7 @@ private theorem shrink_correct (mono : Antimono Feas) (B : Finset α) (xs : List
 termination_by xs.length
 decreasing_by all_goals (simp; omega)
 
-/-- Any proved-infeasible sublist suffices. In particular Core can use the prefix ending
-at the first contradiction among the mandatory requirements. -/
+/-- Any infeasible sublist of the candidates suffices. -/
 theorem quickXplain_isIIS (mono : Antimono Feas) (empty : Feas ∅)
     {P : Finset α} {xs : List α} (sub : xs.toFinset ⊆ P) (bad : ¬ Feas xs.toFinset) :
     IsIIS Feas P (shrink Feas ∅ xs false) := by
@@ -151,48 +150,6 @@ theorem maximum_iff_minimum_repair {P M : Finset α} (sub : M ⊆ P) :
       have total := Finset.card_sdiff_add_card_eq_card hs
       omega
 
-/-- Every deletion is necessary for this repair. Some IIS is hit only by that deletion. -/
-theorem IsMinimumRepair.unique_hit (mono : Antimono Feas) {P E : Finset α}
-    (best : IsMinimumRepair Feas P E) {c : α} (hc : c ∈ E) :
-    ∃ I, IsIIS Feas P I ∧ I ∩ E = {c} := by
-  have h : ¬ IsRepair Feas P (E.erase c) :=
-    fun h => (Finset.card_erase_lt_of_mem hc).not_ge (best.2 _ h)
-  rw [repair_iff_hits_every_iis mono ((E.erase_subset _).trans best.1.1)] at h
-  push_neg at h
-  obtain ⟨I, hi, miss⟩ := h
-  obtain ⟨x, hx, he⟩ := (repair_iff_hits_every_iis mono best.1.1).mp best.1 I hi
-  have eq : ∀ y ∈ I, y ∈ E → y = c :=
-    fun y hy hyE => Classical.byContradiction fun ne => miss y hy (Finset.mem_erase.mpr ⟨ne, hyE⟩)
-  have : x = c := eq x hx he
-  subst x
-  exact ⟨I, hi, Finset.ext fun y => by
-    rw [Finset.mem_inter, Finset.mem_singleton]
-    exact ⟨fun h => eq y h.1 h.2, fun h => h.symm ▸ ⟨hx, hc⟩⟩⟩
-
-/-- Disjoint conflicts need distinct deletions. This also works for conflicts
-that only arise after a particular choice of rotations. -/
-theorem card_le_of_disjoint_hits {C : Finset (Finset α)} {E : Finset α}
-    (disjoint : (C : Set (Finset α)).PairwiseDisjoint id)
-    (hit : ∀ I ∈ C, ∃ u ∈ I, u ∈ E) : C.card ≤ E.card := by
-  have pick (I : ↥C) : ∃ u : ↥E, u.val ∈ I.val := by
-    obtain ⟨u, hi, he⟩ := hit I.val I.property
-    exact ⟨⟨u, he⟩, hi⟩
-  choose f hf using pick
-  have inj : Function.Injective f := by
-    intro I J eq
-    apply Subtype.ext
-    by_contra ne
-    have sep : Disjoint I.val J.val := disjoint I.property J.property ne
-    exact Finset.disjoint_left.mp sep (hf I) (by rw [eq]; exact hf J)
-  simpa using Fintype.card_le_of_injective f inj
-
-theorem disjoint_iis_bound (mono : Antimono Feas) {P : Finset α} {C : Finset (Finset α)}
-    (disjoint : (C : Set (Finset α)).PairwiseDisjoint id)
-    (iis : ∀ I ∈ C, IsIIS Feas P I) :
-    ∀ E, IsRepair Feas P E → C.card ≤ E.card :=
-  fun _ repair => card_le_of_disjoint_hits disjoint fun I hI =>
-    (repair_iff_hits_every_iis mono repair.1).mp repair I (iis I hI)
-
 section Search
 
 variable [DecidablePred Feas]
@@ -201,21 +158,6 @@ theorem quickXplain_valid (mono : Antimono Feas) (empty : Feas ∅) (P : Finset 
     (bad : ¬ Feas P) : quickXplain Feas P ⊆ P ∧ ¬ Feas (quickXplain Feas P) :=
   let h := quickXplain_correct mono empty P bad
   ⟨h.1, h.2.1⟩
-
-/-- Search may start at a certified lower bound. It may also try a proposed repair first.
-Only failures at smaller budgets need the full conflict-directed search. -/
-theorem optimal_of_first_budget (mono : Antimono Feas) (empty : Feas ∅)
-    {P M : Finset α} {lo k : ℕ} (bound : ∀ E, IsRepair Feas P E → lo ≤ E.card)
-    (sub : M ⊆ P) (sat : Feas M) (budget : (P \ M).card ≤ k)
-    (first : ∀ j, lo ≤ j → j < k → ¬ ∃ T, RepairLeaf Feas (quickXplain Feas) j P T) :
-    IsMinimumRepair Feas P (P \ M) := by
-  refine ⟨⟨Finset.sdiff_subset, by rwa [Finset.sdiff_sdiff_eq_self sub]⟩, ?_⟩
-  intro E repair
-  by_contra! cheaper
-  have count := Finset.card_sdiff_add_card_eq_card repair.1
-  obtain ⟨T, leaf, _⟩ := repairLeaf_covers mono (quickXplain_valid mono empty)
-    Finset.sdiff_subset repair.2 (k := E.card) (by omega)
-  exact first _ (bound E repair) (cheaper.trans_le budget) ⟨T, leaf⟩
 
 /-- QuickXplain discharges the conflict-extractor premise of the budget search. -/
 theorem quickXplain_repair (mono : Antimono Feas) (empty : Feas ∅) (P : Finset α) :
