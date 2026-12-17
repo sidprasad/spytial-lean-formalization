@@ -20,7 +20,7 @@ lake build
 
 **Verify the mechanization:**
 ```bash
-# Check all proofs
+# Check the semantics, atom coverage, and counterfactuals
 lake build
 
 # Interactive exploration (VS Code with Lean 4 extension recommended)
@@ -29,7 +29,8 @@ code Main.lean
 
 ## What's Mechanized
 
-This Lean file (`Main.lean`) formalizes:
+The three default modules cover spatial semantics, atom coverage, and
+counterfactual diagrams. [Main.lean](Main.lean) defines the spatial semantics.
 
 1. **Core definitions**:
    - Atoms, Boxes, Realizations
@@ -44,8 +45,9 @@ This Lean file (`Main.lean`) formalizes:
    - Size and hiding constraints
 
 3. **Denotational semantics** :
+   - A program is a finite set of constraints (`Finset Constraint`)
    - Program composition (set union)
-   - Satisfaction relation `modelsP`
+   - A realization satisfies the program (`modelsP`) if it satisfies each constraint (`modelsC`)
    - Denotation `⟦P⟧` as the set of well-formed realizations satisfying a program
 
 4. **Meta-theorems** :
@@ -71,16 +73,14 @@ rules and uses only atoms in `A`. Call it **maximal** if no satisfying drawing
 on the same datum can add boxes while keeping every existing box unchanged
 (`MaximalOn`). This definition makes no mention of hiding.
 
-For a program consisting of `always` rules, `atom_coverage` proves that in every
-maximal drawing, **each atom of the datum has a positive-sized box if and only
-if no hide rule selects it**. The sixth fork therefore gets its own box even
-when no rule mentions it. Well-formedness makes the boxes of distinct atoms
-distinct and nonoverlapping.
+`atom_coverage` proves that in every maximal drawing, **each atom of the
+datum has a positive-sized box if and only if no hide rule selects it**.
+The sixth fork therefore gets its own box even when no rule mentions it.
+Well-formedness makes the boxes of distinct atoms distinct and nonoverlapping.
 
 The separate denotation `D A P` requires a well-formed drawing satisfying `P`
 whose domain is exactly `A \ H P`. Here `H P` is the union of the selectors of
-`always hideatom` rules. Two results connect this definition to the original
-semantics for programs consisting of `always` rules.
+`hideatom` rules. Two results connect this definition to the original semantics.
 
 - `complete_coverage` extends **any** satisfying partial drawing on the datum
   to one in `D A P`, preserving all existing boxes. If a solution on the datum
@@ -92,9 +92,8 @@ semantics for programs consisting of `always` rules.
 
 ### What if a hide selector is too broad?
 
-For any program, including ones with `never` rules, `omitted_iff_hidden` gives
-an exact explanation for each missing datum atom in a covered drawing. Some
-`always hideatom` rule selected it. Conversely, every such match is absent.
+`omitted_iff_hidden` explains each missing datum atom in a covered drawing.
+An atom is absent exactly when a `hideatom` rule selects it.
 For any covered drawings before and after adding `hideatom S`, `hide_effect` gives
 
 ```text
@@ -117,13 +116,12 @@ in the default denotation fails (`hide_breaks_inclusion`).
 For a fixed datum, `covered_refinement` proves
 
 ```lean
-Positive P → P ⊆ Q → ∀ R' ∈ D A Q, ∃ R ∈ D A P, Restricts R' R
+P ⊆ Q → ∀ R' ∈ D A Q, ∃ R ∈ D A P, Restricts R' R
 ```
 
-The theorem assumes that every rule in the smaller program uses `always`. Added rules
-may use either qualifier. The proof needs no assumption that all selector atoms
-belong to `A`. The witness preserves the exact box at every surviving atom, including
-its coordinates and dimensions. This existence result makes no prediction about
+The proof needs no assumption that all selector atoms belong to `A`.
+The witness preserves the exact box at every surviving atom, including its
+coordinates and dimensions. This existence result makes no prediction about
 two independent runs of a renderer.
 
 Every drawing of `Q` satisfies all the rules of `P`. Apply `complete_coverage`
@@ -136,14 +134,8 @@ independently for each binary key, even when the key itself has no box.
 Both cyclic directions keep the same rotation on every eligible maximal path.
 
 When `P ⊆ Q` and the visible sets agree, `D_subset_of_same_visibility` gives
-`D A Q ⊆ D A P` for arbitrary qualifiers. Equality of `H P` and `H Q` suffices
+`D A Q ⊆ D A P`. Equality of `H P` and `H Q` suffices
 (`D_subset_of_same_hidden`).
-
-The positivity hypothesis cannot be dropped in general. In
-`never_group_counterexample`, the datum is `{a}` and the only rule of `P` is
-`never group₁ {a}`. The visible box always fits its own boundary, so `D {a} P`
-is empty. Adding `always hideatom {a}` admits the blank drawing, which has no
-extension satisfying the smaller program.
 
 ### Scope
 
@@ -167,11 +159,6 @@ The nonmember `[2,3] × [1,3]` misses both members but crosses the bottom of
 every tight enclosing rectangle. Enlarging the rectangle cannot separate it.
 `middle_violates_group_separation` proves the obstruction for both group forms.
 
-In [AbstractSolver.lean](AbstractSolver.lean), the member inequalities are
-conjunctive. Each displayed outsider adds a choice of four strict inequalities.
-`group_outside_iff` proves that this choice is equivalent to `outside`.
-Run `lake build AbstractSolver` to check the solver proofs.
-
 ### Relation to the original semantics
 
 The original `denotes_empty`, `refinement`, `antimonotonicity`, `compose_eq_inter`,
@@ -187,6 +174,10 @@ Run `lake build Coverage` to check this module or `lake build` for all default t
 
 ## Counterfactuals
 
+`translate?` translates orientation, alignment, and cyclic constraints into
+disjunctions of diagram-element relations. `denotes_eq_translated` proves that
+whenever this translation succeeds for a program, it preserves the program's denotation.
+
 `IsCounterfactual` defines which drawings qualify as counterfactuals. On the branch
 used for the reported IIS, the drawing must realize a **maximum-cardinality feasible
 subset of the diagram-element requirements**. Several subsets can tie for the maximum.
@@ -196,9 +187,8 @@ branch (`counterfactual_violates_each_iis`).
 The counting unit is a diagram-element requirement. For example, `directlyRight`
 requires both an order and horizontal alignment. If the order conflicts, a
 maximum feasible subset can still retain the alignment. A selected cyclic
-rotation contributes its individual pairwise relations. A group side and a
-never-group inclusion witness each count once, even when they require several
-relations to hold together.
+rotation contributes its individual pairwise relations. A group side counts
+once, even when it requires several relations to hold together.
 
 `BranchFeasible` means that a single well-formed
 realization satisfies every relation in the retained requirements.
@@ -231,7 +221,6 @@ open Spytial
 #check hide_effect
 #check covered_refinement
 #check D_subset_of_same_visibility
-#check never_group_counterexample
 #print axioms atom_coverage
 #print axioms covered_refinement
 ```

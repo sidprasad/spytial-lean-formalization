@@ -13,7 +13,7 @@ Or use `./check.sh` which does both.
 
 ## Structure
 
-- **Main.lean** — core mechanization: definitions and theorems (no `sorry`)
+- **Main.lean** — a program is a finite set of constraints. `modelsP` requires `modelsC` for each constraint in the program.
 - **Counterfactuals.lean** — diagram-element relations and maximum-cardinality counterfactuals on the branch used for the reported IIS (no `sorry`)
 - **CyclicConjecture.lean** — the one open proof (`cyclic_cw_ccw_unsat`, has a `sorry`). Not a default build target and nothing depends on it; build with `lake build CyclicConjecture`
 - **lakefile.lean** — Lake build config (depends on mathlib4, batteries)
@@ -32,19 +32,10 @@ All proofs are kernel-checked by `lake build`. The default targets contain no `s
 
 **Unsatisfiability:**
 - `unsat_iff_empty` — unsatisfiability iff empty denotation
-- `always_never_unsat` — `always` and `never` for one constraint → ⟦P⟧ = ∅, if the two modes exclude each other (true for a non-empty selector: `orientation_exclusive`, `align_exclusive`)
-
-**Negation:**
-- `modelsNegC` — at the constraint level, `never` requires the positive constraint to fail on every selected pair or eligible cyclic path. For example, two visible boxes with different top edges satisfy `never` horizontal alignment. The positional translation supplies two sufficient alternatives, one box above the other in either order.
-- `PureNeg c` — `never` is the logical negation for `c` (true for a one-pair selector, `size`, `hideatom`, groups)
-- `pure_neg_exhaustive/exclusive` — for `PureNeg c`, the two modes partition the realizations
 
 **Entailment:**
 - `entails_iff_subset` — semantic entailment = denotation inclusion
 - `constraint_redundant` — entailed constraints are no-ops
-
-**Closure:**
-- `denoteDiff_decompose` — ⟦P⟧ \ ⟦Q⟧ = ⋃ q ∈ Q, ⟦P ∪ {flip q}⟧, for `Q` with `PureNeg` constraints
 
 **Constraint contradictions:**
 - `opposite_orientation_unsat` — left + right = ∅
@@ -52,7 +43,8 @@ All proofs are kernel-checked by `lake build`. The default targets contain no `s
 
 **Counterfactual diagrams (`Counterfactuals.lean`)**
 
-- `translate_always_iff`, `translate_never_sound` relate diagram-element constraints to their source orientation, alignment, and cyclic rules.
+- `translate_iff` relates orientation, alignment, and cyclic constraints to the disjunctions they generate.
+- `translateProgram_iff` and `denotes_eq_translated` show that a successful translation preserves satisfaction and denotation.
 - `IsCounterfactual` defines a drawing that realizes a maximum-cardinality feasible subset of the selected branch.
 - `first_repair_isMaximum`, `exists_first_repair` establish optimality and existence for conflict-directed search by deletion budget.
 - `retained_iff_holds` identifies the branch requirements that hold in a drawing of a maximum subset.

@@ -4,20 +4,18 @@ import Main
 # Atom coverage on a fixed datum
 
 The datum supplies a finite set of atoms independently of all selectors. In a covered
-drawing, an atom of the datum is absent iff some positive hide rule selects it.
-For positive programs, these drawings are exactly the maximal satisfying partial
-maps on the datum. Every well-formed solution on that datum can be completed
-without moving a box.
-For a positive starting program, each covered drawing of an extension is the
-restriction of some covered drawing of the original program. With negative rules
-in the starting program this can fail, as shown by `never_group_counterexample`.
+drawing, an atom of the datum is absent iff some hide rule selects it. Covered
+drawings are exactly the maximal satisfying partial maps on the datum. Every
+well-formed solution on that datum can be completed without moving a box.
+Each covered drawing of an extension is the restriction of some covered drawing
+of the original program.
 -/
 
 namespace Spytial
 
-/-- Only positive hiding rules suppress default visibility. -/
-def hiddenBy : QualifiedConstraint → Finset Atom
-  | ⟨.hideatom S, .always⟩ => S
+/-- The atoms hidden by a single constraint. -/
+def hiddenBy : Constraint → Finset Atom
+  | .hideatom S => S
   | _ => ∅
 
 def H (P : Program) : Finset Atom := P.biUnion hiddenBy
@@ -34,8 +32,6 @@ def D (A : Finset Atom) (P : Program) : Set Realization :=
 def Restricts (R' R : Realization) : Prop :=
   ∀ a b, R' a = some b → R a = some b
 
-def Positive (P : Program) : Prop := ∀ q ∈ P, q.holds = .always
-
 /-- No boxes for atoms outside the datum. Missing atoms are allowed. -/
 def OnDatum (A : Finset Atom) (R : Realization) : Prop :=
   ∀ a b, R a = some b → a ∈ A
@@ -50,11 +46,11 @@ variable {A : Finset Atom} {P Q : Program} {R R' : Realization} {a : Atom}
 lemma H_mono (h : P ⊆ Q) : H P ⊆ H Q :=
   Finset.biUnion_subset_biUnion_of_subset_left hiddenBy h
 
-lemma mem_H_iff : a ∈ H P ↔ ∃ S, ⟨.hideatom S, .always⟩ ∈ P ∧ a ∈ S := by
+lemma mem_H_iff : a ∈ H P ↔ ∃ S, .hideatom S ∈ P ∧ a ∈ S := by
   constructor
   · intro ha
-    obtain ⟨⟨c, mode⟩, hq, hs⟩ := Finset.mem_biUnion.mp ha
-    cases mode <;> cases c <;> simp [hiddenBy] at hs
+    obtain ⟨c, hq, hs⟩ := Finset.mem_biUnion.mp ha
+    cases c <;> simp [hiddenBy] at hs
     exact ⟨_, hq, hs⟩
   · rintro ⟨S, hq, hs⟩
     exact Finset.mem_biUnion.mpr ⟨_, hq, hs⟩
@@ -77,13 +73,13 @@ theorem covered_none_iff (h : R ∈ D A P) (a : Atom) :
 
 /-- Every omission in the datum has a matching hide rule, and every match is omitted. -/
 theorem omitted_iff_hidden (h : R ∈ D A P) (ha : a ∈ A) :
-    R a = none ↔ ∃ S, ⟨.hideatom S, .always⟩ ∈ P ∧ a ∈ S := by
+    R a = none ↔ ∃ S, .hideatom S ∈ P ∧ a ∈ S := by
   simp only [covered_none_iff h, ha, not_true_eq_false, false_or, mem_H_iff]
 
 /-- Compare any two successful drawings. Adding a hide rule changes visibility only
-for atoms in its selector, even with overlapping hides or negative rules. -/
+for atoms in its selector, even when hide selectors overlap. -/
 theorem hide_effect (h : R ∈ D A P) {S : Selector₁}
-    (h' : R' ∈ D A (insert ⟨.hideatom S, .always⟩ P)) (a : Atom) :
+    (h' : R' ∈ D A (insert (.hideatom S) P)) (a : Atom) :
     R' a = none ↔ R a = none ∨ a ∈ S := by
   rw [covered_none_iff h', covered_none_iff h]
   simp [H, hiddenBy, or_comm, or_left_comm]
@@ -109,7 +105,7 @@ theorem D_empty (A : Finset Atom) :
   ext R
   simp [D, modelsP, Covers, H]
 
-/-- Ordinary inclusion with fixed visibility allows both qualifiers. -/
+/-- If visibility is unchanged, adding constraints preserves ordinary inclusion. -/
 theorem D_subset_of_same_visibility (h : P ⊆ Q) (he : A \ H P = A \ H Q) :
     D A Q ⊆ D A P := by
   intro R hR
@@ -224,7 +220,7 @@ private lemma fill_group (hx : BoundedRight R x) (S : Finset Atom)
 
 end Extension
 
-/-! ## Preservation of positive constraints -/
+/-! ## Preservation of constraints -/
 
 private lemma Restricts.preserves_lift₁ (hr : Restricts R' R) {S : Selector₁} {p : Box → Prop}
     (h : lift₁ R' S p) : lift₁ R S p := by
@@ -254,14 +250,12 @@ private lemma Restricts.preserves_cyclic (hr : Restricts R' R) {X : Selector₂}
     exact ⟨k, hk, hr.preserves_pairs hp⟩
 
 private lemma fill_models {x : ℚ} (hx : BoundedRight R' x)
-    (hdom : ∀ a b, R' a = some b → a ∈ A \ H P) (hp : Positive P) (h : modelsP R' P) :
+    (hdom : ∀ a b, R' a = some b → a ∈ A \ H P) (h : modelsP R' P) :
     modelsP (fill R' (A \ H P) x) P := by
   let S := A \ H P
   have hr := fill_restricts R' S x
-  rintro ⟨c, mode⟩ hq
-  have hm : mode = .always := hp _ hq
-  subst mode
-  have hc : modelsC R' c := h _ hq
+  intro c hq
+  have hc : modelsC R' c := h c hq
   change modelsC (fill R' S x) c
   cases c with
   | orientation X d => cases d <;> exact hr.preserves_lift₂ hc
@@ -292,17 +286,17 @@ private lemma visible_of_models (h : R ∈ denotes P) (hd : OnDatum A R)
 
 /-- Complete any well-formed, satisfying partial map on the datum. No coverage
 assumption is needed, and every existing box stays fixed. -/
-theorem complete_coverage (hp : Positive P) (h : R ∈ denotes P) (hd : OnDatum A R) :
+theorem complete_coverage (h : R ∈ denotes P) (hd : OnDatum A R) :
     ∃ T ∈ D A P, Restricts R T := by
   have hdom := visible_of_models h hd
   obtain ⟨x, hx⟩ := exists_bound hdom
   exact ⟨fill R (A \ H P) x,
-    ⟨fill_WF h.1 hx _, fill_models hx hdom hp h.2, fill_domain hdom x⟩,
+    ⟨fill_WF h.1 hx _, fill_models hx hdom h.2, fill_domain hdom x⟩,
     fill_restricts R _ x⟩
 
-/-- For positive programs, coverage is equivalent to maximality among the original
+/-- Coverage is equivalent to maximality among the original
 solutions on this datum. Maximality itself makes no reference to hide selectors. -/
-theorem coverage_iff_maximal (hp : Positive P) : R ∈ D A P ↔ MaximalOn A P R := by
+theorem coverage_iff_maximal : R ∈ D A P ↔ MaximalOn A P R := by
   constructor
   · intro h
     refine ⟨D_subset_denotes A P h, onDatum_of_mem_D h, ?_⟩
@@ -317,25 +311,24 @@ theorem coverage_iff_maximal (hp : Positive P) : R ∈ D A P ↔ MaximalOn A P R
         obtain ⟨_, hc⟩ := (h.2.2 a).mpr (visible_of_models ht hd a b hb)
         simp [ha] at hc
   · rintro ⟨h, hd, hmax⟩
-    obtain ⟨T, ht, hr⟩ := complete_coverage hp h hd
+    obtain ⟨T, ht, hr⟩ := complete_coverage h hd
     exact hmax T (D_subset_denotes A P ht) (onDatum_of_mem_D ht) hr ▸ ht
 
 /-- Each datum atom has a positive-sized box in a maximal solution precisely when
-no positive hide rule selects it. The premise uses only the original semantics. -/
-theorem atom_coverage (hp : Positive P) (hm : MaximalOn A P R) (ha : a ∈ A) :
+no hide rule selects it. The premise uses only the original semantics. -/
+theorem atom_coverage (hm : MaximalOn A P R) (ha : a ∈ A) :
     (∃ b, R a = some b ∧ 0 < b.width ∧ 0 < b.height) ↔
-      ∀ S, ⟨.hideatom S, .always⟩ ∈ P → a ∉ S := by
-  have h := (coverage_iff_maximal hp).mpr hm
+      ∀ S, .hideatom S ∈ P → a ∉ S := by
+  have h := coverage_iff_maximal.mpr hm
   simp only [Box.width_pos, Box.height_pos, and_true, covered_visible_iff h, ha, true_and,
     mem_H_iff, not_exists, not_and]
 
-/-- Adding rules to a positive program preserves the surviving boxes of each covered
-drawing in some covered drawing of the smaller program. Added rules may have either
-qualifier. No well-scopedness assumption on selectors is needed. -/
-theorem covered_refinement (A : Finset Atom) (hp : Positive P) (h : P ⊆ Q) :
+/-- Each covered drawing of the extended program is the restriction of a covered drawing
+of the original program. Surviving boxes keep their coordinates and dimensions. -/
+theorem covered_refinement (A : Finset Atom) (h : P ⊆ Q) :
     ∀ R' ∈ D A Q, ∃ R ∈ D A P, Restricts R' R := by
   intro R' hR
-  exact complete_coverage hp (antimonotonicity h (D_subset_denotes A Q hR)) (onDatum_of_mem_D hR)
+  exact complete_coverage (antimonotonicity h (D_subset_denotes A Q hR)) (onDatum_of_mem_D hR)
 
 /-! ## The empty program and visibility examples -/
 
@@ -346,8 +339,7 @@ lemma blank_WF : blank ∈ WF := by simp [WF, well_formed, blank]
 /-- The empty program can draw every finite datum, including the empty datum. -/
 theorem D_empty_nonempty (A : Finset Atom) : (D A ∅).Nonempty := by
   have hblank : blank ∈ denotes ∅ := denotes_empty.symm ▸ blank_WF
-  obtain ⟨R, hR, _⟩ := complete_coverage (A := A)
-    (by simp [Positive]) hblank (by simp [OnDatum, blank])
+  obtain ⟨R, hR, _⟩ := complete_coverage (A := A) hblank (by simp [OnDatum, blank])
   exact ⟨R, hR⟩
 
 theorem blank_not_default (h : A.Nonempty) : blank ∉ D A ∅ := by
@@ -359,7 +351,7 @@ theorem blank_not_default (h : A.Nonempty) : blank ∉ D A ∅ := by
 /-- With only a hide rule, all and only the default drawings of the remaining datum
 are possible. In particular, every selector leaves a satisfiable program. -/
 theorem D_hide (A : Finset Atom) (S : Selector₁) :
-    D A {⟨.hideatom S, .always⟩} = D (A \ S) ∅ := by
+    D A {.hideatom S} = D (A \ S) ∅ := by
   rw [D_empty]
   ext R
   constructor
@@ -367,14 +359,14 @@ theorem D_hide (A : Finset Atom) (S : Selector₁) :
     exact ⟨h.1, by simpa [Covers, H, hiddenBy] using h.2.2⟩
   · rintro ⟨hw, hd⟩
     refine ⟨hw, ?_, by simpa [Covers, H, hiddenBy] using hd⟩
-    simp only [modelsP, Finset.mem_singleton, forall_eq, modelsQC_always, modelsC, sat_hide]
+    simp only [modelsP, Finset.mem_singleton, forall_eq, modelsC, sat_hide]
     intro a ha
     by_contra hn
     exact (Finset.mem_sdiff.mp ((hd a).mp (Option.ne_none_iff_exists'.mp hn))).2 ha
 
 /-- Adding one hide rule can break ordinary inclusion even on a singleton datum. -/
 theorem hide_singleton (a : Atom) :
-    D {a} {⟨.hideatom {a}, .always⟩} = {blank} := by
+    D {a} {.hideatom {a}} = {blank} := by
   ext R
   constructor
   · intro hR
@@ -388,58 +380,25 @@ theorem hide_singleton (a : Atom) :
     · simp [Covers, H, hiddenBy, blank]
 
 theorem hide_breaks_inclusion (a : Atom) :
-    ¬ D {a} {⟨.hideatom {a}, .always⟩} ⊆ D {a} ∅ := by
+    ¬ D {a} {.hideatom {a}} ⊆ D {a} ∅ := by
   rw [hide_singleton]
   exact fun h => blank_not_default (Finset.singleton_nonempty a) (h (Set.mem_singleton blank))
 
 /-- Hiding one of two atoms leaves a box for the unmentioned one. -/
 theorem hide_one_of_two {a c : Atom} (hne : c ≠ a) :
-    ∃ R ∈ D {a, c} {⟨.hideatom {a}, .always⟩}, R a = none ∧ ∃ b, R c = some b := by
+    ∃ R ∈ D {a, c} {.hideatom {a}}, R a = none ∧ ∃ b, R c = some b := by
   rw [D_hide]
   obtain ⟨R, hR⟩ := D_empty_nonempty ({a, c} \ {a})
   exact ⟨R, hR, (covered_none_iff hR a).mpr (by simp),
     (covered_visible_iff hR c).mpr (by simp [hne, H])⟩
 
-/-- A positive size requirement and a positive hide rule cannot share an atom. -/
+/-- A size requirement and a hide rule cannot share an atom. -/
 theorem size_hide_conflict {w t : PosRat} {S T : Selector₁}
-    (hs : ⟨.size w t S, .always⟩ ∈ P) (hh : ⟨.hideatom T, .always⟩ ∈ P)
+    (hs : .size w t S ∈ P) (hh : .hideatom T ∈ P)
     (has : a ∈ S) (hat : a ∈ T) : D A P = ∅ := by
   apply Set.eq_empty_of_forall_notMem
   intro R hR
   obtain ⟨b, hb, _⟩ := hR.2.1 _ hs has
   exact (covered_visible_iff hR a |>.mp ⟨b, hb⟩).2 (Finset.mem_biUnion.mpr ⟨_, hh, hat⟩)
-
-/-- A negative group rule in the smaller program can defeat even restriction
-refinement. The sole visible atom fits its own boundary. Hiding it makes the
-positive group impossible, satisfying the negative rule. -/
-theorem never_group_counterexample (a : Atom) :
-    let P : Program := {⟨.group₁ {a}, .never⟩}
-    let Q := P ∪ {⟨.hideatom {a}, .always⟩}
-    P ⊆ Q ∧ D {a} P = ∅ ∧ blank ∈ D {a} Q ∧
-      ¬ (∀ R' ∈ D {a} Q, ∃ R ∈ D {a} P, Restricts R' R) := by
-  intro P Q
-  have hempty : D {a} P = ∅ := by
-    apply Set.eq_empty_of_forall_notMem
-    intro R hR
-    obtain ⟨b, hb⟩ := (covered_visible_iff hR a).mpr (by simp [P, H, hiddenBy])
-    have hn : ¬ sat_group₁_core R {a} :=
-      hR.2.1 ⟨.group₁ {a}, .never⟩ (Finset.mem_singleton_self _)
-    apply hn
-    refine ⟨⟨b.x_tl, b.y_tl, b.x_tl + b.width, b.y_tl + b.height⟩, ?_, ?_⟩
-    · intro c hc
-      obtain rfl := Finset.mem_singleton.mp hc
-      exact ⟨b, hb, by simp [contains]⟩
-    · simp
-  have hblank : blank ∈ D {a} Q := by
-    have hg : ¬ sat_group₁_core blank {a} := by
-      rintro ⟨g, h⟩
-      simpa [blank] using h.1 a (Finset.mem_singleton_self _)
-    refine ⟨blank_WF, ?_, ?_⟩
-    · simp [Q, P, modelsP, modelsNegC, modelsC, hg, sat_hide, blank]
-    · simp [Q, P, Covers, H, hiddenBy, blank]
-  refine ⟨Finset.subset_union_left, hempty, hblank, ?_⟩
-  intro href
-  obtain ⟨R, hR, _⟩ := href blank hblank
-  simp [hempty] at hR
 
 end Spytial

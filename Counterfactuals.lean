@@ -6,14 +6,12 @@ of diagram-element requirements. A well-formed drawing is a counterfactual
 when it realizes a feasible subset of maximum cardinality on that branch (`IsCounterfactual`).
 Every such drawing violates at least one requirement from each IIS on the branch.
 
-A requirement can contain several primitive relations. A selected group side counts once,
-as does the selected witness for a never-group. A cyclic rule selects a rotation, whose
-pairwise relations can be retained individually.
+A requirement can contain several primitive relations. A selected group side counts once.
+For a cyclic rule, the pairwise relations of the selected rotation can be retained individually.
 
-`translate?` gives the diagram-element relations for orientation, alignment, and cyclic
-rules. Its positive translations preserve the source semantics in both directions. For
-`never`, each translated alternative implies the source negation. The source semantics
-of size, hiding, and groups are defined in Main.
+`translate?` translates orientation, alignment, and cyclic constraints into diagram-element
+relations. `denotes_eq_translated` proves that translation preserves the program's denotation.
+Main defines the semantics of size, hiding, and grouping separately.
 
 `first_repair_isMaximum` proves that the first successful deletion budget yields a
 maximum-cardinality subset, given downward-closed feasibility and a valid conflict extractor.
@@ -375,16 +373,6 @@ def modelsDisjunction (R : Realization) (u : Disjunction) : Prop :=
 /-- Each relation is required independently. -/
 def conjuncts (l : List Rel) : List Disjunction := l.map (fun r => [{r}])
 
-/-- Sufficient positional alternatives for the negation of one diagram-element relation. -/
-def negateRelation : Rel → List Rel
-  | .left a b  => [.left b a, .aligned_v a b]
-  | .above a b => [.above b a, .aligned_h a b]
-  | .aligned_v a b => [.left a b, .left b a]
-  | .aligned_h a b => [.above a b, .above b a]
-
-/-- Falsifying a conjunction needs one witness against one of its relations. -/
-def negateConjunction (rs : List Rel) : Disjunction := (rs.flatMap negateRelation).map fun r => {r}
-
 def orientationRels (a b : Atom) : Direction → List Rel
   | .left          => [.left b a]
   | .right         => [.left a b]
@@ -399,12 +387,9 @@ def alignRels (a b : Atom) : AlignDir → List Rel
   | .horizontal => [.aligned_h a b]
   | .vertical   => [.aligned_v a b]
 
-noncomputable def pairConstraints (X : Selector₂) (facts : Atom → Atom → List Rel)
-    (mode : HoldsMode) : List Disjunction :=
-  X.toList.flatMap fun (a, b) =>
-    match mode with
-    | .always => conjuncts (facts a b)
-    | .never  => [negateConjunction (facts a b)]
+noncomputable def pairConstraints (X : Selector₂) (facts : Atom → Atom → List Rel) :
+    List Disjunction :=
+  X.toList.flatMap fun (a, b) => conjuncts (facts a b)
 
 /-- Each axis of the circle induces an order or an alignment between two atoms. -/
 private noncomputable def cyclicPair (L : List Atom) (k : Nat) (i j : Fin L.length) : List Rel :=
@@ -424,20 +409,16 @@ noncomputable def cyclicRelations (L : List Atom) (k : Nat) : List Rel :=
 noncomputable def cyclicDisjunction (L : List Atom) : Disjunction :=
   (List.range L.length).map fun k => (cyclicRelations L k).toFinset
 
-noncomputable def neverCyclicDisjunctions (L : List Atom) : List Disjunction :=
-  (List.range L.length).map fun k => negateConjunction (cyclicRelations L k)
-
 noncomputable def cyclicPaths (X : Selector₂) : Rotation → List (List Atom)
   | .clockwise        => (maximalSimplePaths X).filter (fun L => 2 < L.length)
   | .counterclockwise => ((maximalSimplePaths X).map List.reverse).filter (fun L => 2 < L.length)
 
 /-- Translate a positional constraint to disjunctions of diagram-element relations.
     An empty selector emits `some []`. An unsupported constraint returns `none`. -/
-noncomputable def translate? : QualifiedConstraint → Option (List Disjunction)
-  | ⟨.orientation X d, m⟩ => some (pairConstraints X (fun a b => orientationRels a b d) m)
-  | ⟨.align X d, m⟩       => some (pairConstraints X (fun a b => alignRels a b d) m)
-  | ⟨.cyclic X r, .always⟩ => some ((cyclicPaths X r).map cyclicDisjunction)
-  | ⟨.cyclic X r, .never⟩  => some ((cyclicPaths X r).flatMap neverCyclicDisjunctions)
+noncomputable def translate? : Constraint → Option (List Disjunction)
+  | .orientation X d => some (pairConstraints X (fun a b => orientationRels a b d))
+  | .align X d       => some (pairConstraints X (fun a b => alignRels a b d))
+  | .cyclic X r      => some ((cyclicPaths X r).map cyclicDisjunction)
   | _ => none
 
 /-! ### Satisfaction of the emitted constraints -/
@@ -463,34 +444,11 @@ private lemma alignRels_iff (R : Realization) (a b : Atom) (d : AlignDir) :
     (∀ r ∈ alignRels a b d, holds R r) ↔ sat_align R {(a, b)} d := by
   cases d <;> simp [alignRels, holds, sat_align]
 
-private lemma negateRelation_excludes (R : Realization) {r s : Rel} (hs : s ∈ negateRelation r) :
-    holds R s → ¬ holds R r := by
-  cases r with
-  | left a b | above a b | aligned_v a b | aligned_h a b =>
-    simp only [negateRelation, List.mem_cons, List.not_mem_nil, or_false] at hs
-    rcases hs with rfl | rfl <;> rcases ha : R a with _ | x <;> rcases hb : R b with _ | y <;>
-      simp [holds, lift_pair, ha, hb, leftOf, above, aligned_h, aligned_v]
-    all_goals intros; linarith [x.width_pos, y.width_pos, x.height_pos, y.height_pos]
-
-private lemma negateConjunction_sound {R : Realization} {rs : List Rel}
-    (h : modelsDisjunction R (negateConjunction rs)) : ¬ (∀ r ∈ rs, holds R r) := by
-  obtain ⟨alt, halt, hsat⟩ := h
-  obtain ⟨s, hs, rfl⟩ := List.mem_map.mp halt
-  obtain ⟨r, hr, hop⟩ := List.mem_flatMap.mp hs
-  exact fun hall => negateRelation_excludes R hop (hsat s (Finset.mem_singleton_self s)) (hall r hr)
-
-private lemma pairConstraints_always (R : Realization) (X : Selector₂)
+private lemma pairConstraints_iff (R : Realization) (X : Selector₂)
     (f : Atom → Atom → List Rel) :
-    (∀ u ∈ pairConstraints X f .always, modelsDisjunction R u) ↔
+    (∀ u ∈ pairConstraints X f, modelsDisjunction R u) ↔
     ∀ p ∈ X, ∀ r ∈ f p.1 p.2, holds R r := by
   simp only [pairConstraints, List.forall_mem_flatMap, Finset.mem_toList, conjuncts_iff]
-
-private lemma pairConstraints_never {R : Realization} {X : Selector₂} {f : Atom → Atom → List Rel}
-    (h : ∀ u ∈ pairConstraints X f .never, modelsDisjunction R u) :
-    ∀ p ∈ X, ¬ (∀ r ∈ f p.1 p.2, holds R r) := by
-  simp only [pairConstraints, List.forall_mem_flatMap, Finset.mem_toList,
-    List.forall_mem_singleton] at h
-  exact fun p hp => negateConjunction_sound (h p hp)
 
 private lemma cyclicPair_iff (R : Realization) (L : List Atom) (k : Nat) (i j : Fin L.length) :
     (∀ r ∈ cyclicPair L k i j, holds R r) ↔
@@ -519,13 +477,7 @@ private lemma cyclicDisjunction_iff (R : Realization) (L : List Atom) (hlen : 2 
     modelsDisjunction R (cyclicDisjunction L) ↔ ∃ k, k < L.length ∧ allPairs_ok R L k := by
   simp [modelsDisjunction, cyclicDisjunction, cyclicRelations_iff R L _ hlen]
 
-private lemma neverCyclicDisjunctions_sound {R : Realization} {L : List Atom} (hlen : 2 ≤ L.length)
-    (h : ∀ u ∈ neverCyclicDisjunctions L, modelsDisjunction R u) {k : Nat} (hk : k < L.length) :
-    ¬ allPairs_ok R L k := by
-  exact fun hall => negateConjunction_sound (h _ (List.mem_map.mpr ⟨k, List.mem_range.mpr hk, rfl⟩))
-    ((cyclicRelations_iff R L k hlen).mpr hall)
-
-private lemma cyclic_always_iff (R : Realization) (X : Selector₂) (rot : Rotation) :
+private lemma cyclic_iff (R : Realization) (X : Selector₂) (rot : Rotation) :
     (∀ u ∈ (cyclicPaths X rot).map cyclicDisjunction, modelsDisjunction R u) ↔
     sat_cyclic R X rot := by
   cases rot <;>
@@ -533,86 +485,56 @@ private lemma cyclic_always_iff (R : Realization) (X : Selector₂) (rot : Rotat
       List.forall_mem_map, decide_eq_true_eq] <;>
     exact forall₂_congr fun L _ => imp_congr_right fun hlen => cyclicDisjunction_iff R _ hlen.le
 
-private lemma cyclic_never_sound {R : Realization} {X : Selector₂} {rot : Rotation}
-    (h : ∀ u ∈ (cyclicPaths X rot).flatMap neverCyclicDisjunctions, modelsDisjunction R u) :
-    sat_never_cyclic R X rot := by
-  cases rot <;>
-    simp only [cyclicPaths, List.forall_mem_flatMap, List.forall_mem_filter, List.forall_mem_map,
-      decide_eq_true_eq] at h <;>
-    intro L hL hlen k hk <;> exact neverCyclicDisjunctions_sound hlen.le (h L hL hlen) hk
-
-/-- An always-rule on a supported source holds exactly when all its emitted constraints hold. -/
-theorem translate_always_iff {R : Realization} {c : Constraint} {us : List Disjunction}
-    (hc : translate? ⟨c, .always⟩ = some us) :
+/-- A constraint holds exactly when all the disjunctions it generates hold. -/
+theorem translate_iff {R : Realization} {c : Constraint} {us : List Disjunction}
+    (hc : translate? c = some us) :
     (∀ u ∈ us, modelsDisjunction R u) ↔ modelsC R c := by
   cases c <;> simp only [translate?, Option.some.injEq, reduceCtorEq] at hc <;> subst us
   case orientation X d =>
-    rw [pairConstraints_always, modelsC, sat_orientation_iff_singletons]
+    rw [pairConstraints_iff, modelsC, sat_orientation_iff_singletons]
     exact forall₂_congr fun p _ => orientationRels_iff R p.1 p.2 d
   case align X d =>
-    rw [pairConstraints_always, modelsC, sat_align_iff_singletons]
+    rw [pairConstraints_iff, modelsC, sat_align_iff_singletons]
     exact forall₂_congr fun p _ => alignRels_iff R p.1 p.2 d
-  case cyclic X rot => exact cyclic_always_iff R X rot
+  case cyclic X rot => exact cyclic_iff R X rot
 
-/-- Each concrete witness chosen by a never-rule falsifies the corresponding positive rule. -/
-theorem translate_never_sound {R : Realization} {c : Constraint} {us : List Disjunction}
-    (hc : translate? ⟨c, .never⟩ = some us) (h : ∀ u ∈ us, modelsDisjunction R u) :
-    modelsNegC R c := by
-  cases c <;> simp only [translate?, Option.some.injEq, reduceCtorEq] at hc <;> subst us
-  case orientation X d =>
-    exact fun p hp hs => pairConstraints_never h p hp ((orientationRels_iff R p.1 p.2 d).mpr hs)
-  case align X d =>
-    exact fun p hp hs => pairConstraints_never h p hp ((alignRels_iff R p.1 p.2 d).mpr hs)
-  case cyclic X rot => exact cyclic_never_sound h
-
-theorem translate_sound {R : Realization} {q : QualifiedConstraint} {us : List Disjunction}
-    (hq : translate? q = some us) (h : ∀ u ∈ us, modelsDisjunction R u) : modelsQC R q := by
-  rcases q with ⟨c, _ | _⟩
-  · exact (translate_always_iff hq).mp h
-  · exact translate_never_sound hq h
+theorem translate_sound {R : Realization} {q : Constraint} {us : List Disjunction}
+    (hq : translate? q = some us) (h : ∀ u ∈ us, modelsDisjunction R u) : modelsC R q :=
+  (translate_iff hq).mp h
 
 /-- Translate a sequence of source constraints in the supplied order. -/
-noncomputable def translateProgram? : List QualifiedConstraint → Option (List Disjunction)
+noncomputable def translateProgram? : List Constraint → Option (List Disjunction)
   | [] => some []
   | q :: qs => do return (← translate? q) ++ (← translateProgram? qs)
 
-private lemma forall_translated {qs : List QualifiedConstraint} {ds : List Disjunction}
-    (h : translateProgram? qs = some ds) (P : Disjunction → Prop) :
-    (∀ d ∈ ds, P d) ↔ ∀ q ∈ qs, ∃ cs, translate? q = some cs ∧ ∀ d ∈ cs, P d := by
+/-- A program and its translation are satisfied by the same realizations. -/
+theorem translateProgram_iff {qs : List Constraint} {ds : List Disjunction}
+    (ht : translateProgram? qs = some ds) {R : Realization} :
+    (∀ d ∈ ds, modelsDisjunction R d) ↔ modelsP R qs.toFinset := by
+  simp only [modelsP, List.mem_toFinset]
   induction qs generalizing ds with
   | nil =>
-    simp only [translateProgram?, Option.some.injEq] at h
+    simp only [translateProgram?, Option.some.injEq] at ht
     subst ds
     simp
   | cons q qs ih =>
     cases hq : translate? q <;> cases hqs : translateProgram? qs <;>
-      simp [translateProgram?, hq, hqs] at h
+      simp [translateProgram?, hq, hqs] at ht
     subst ds
-    rw [List.forall_mem_append, List.forall_mem_cons, ih hqs]
-    simp [hq]
+    rw [List.forall_mem_append, List.forall_mem_cons, translate_iff hq, ih hqs]
 
 /-- A realization satisfying the emitted constraints satisfies the source program. -/
-theorem translateProgram_sound {qs : List QualifiedConstraint} {ds : List Disjunction}
+theorem translateProgram_sound {qs : List Constraint} {ds : List Disjunction}
     (ht : translateProgram? qs = some ds) {R : Realization} (h : ∀ d ∈ ds, modelsDisjunction R d) :
-    modelsP R qs.toFinset := by
-  intro q hq
-  obtain ⟨cs, hc, hcs⟩ := (forall_translated ht _).mp h q (List.mem_toFinset.mp hq)
-  exact translate_sound hc hcs
+    modelsP R qs.toFinset :=
+  (translateProgram_iff ht).mp h
 
-/-- For positive positional constraints, translation preserves the program denotation. -/
-theorem denotes_eq_translated {qs : List QualifiedConstraint} {ds : List Disjunction}
-    (ht : translateProgram? qs = some ds) (hpos : ∀ q ∈ qs, q.holds = .always) :
+/-- Translating a program of positional constraints preserves its denotation. -/
+theorem denotes_eq_translated {qs : List Constraint} {ds : List Disjunction}
+    (ht : translateProgram? qs = some ds) :
     denotes qs.toFinset = {R | R ∈ WF ∧ ∀ d ∈ ds, modelsDisjunction R d} := by
   ext R
-  refine and_congr_right fun _ => ⟨fun hp => ?_, translateProgram_sound ht⟩
-  refine (forall_translated ht (modelsDisjunction R)).mpr ?_
-  intro q hq
-  obtain ⟨cs, hc, _⟩ := (forall_translated ht (fun _ => True)).mp (by simp) q hq
-  obtain ⟨c, m⟩ := q
-  have hm := hpos ⟨c, m⟩ hq
-  change m = .always at hm
-  subst m
-  exact ⟨cs, hc, (translate_always_iff hc).mpr (hp _ (List.mem_toFinset.mpr hq))⟩
+  exact and_congr_right fun _ => (translateProgram_iff ht).symm
 
 --------------------------------------------------------------------------------
 -- 4. Satisfaction of source constraints by the retained relations
@@ -628,15 +550,15 @@ theorem kept_disjunction_satisfied {K : Finset Rel} {u : Disjunction} (hu : Kept
   ⟨alt, halt, fun r hr => hR.2 r (hsub hr)⟩
 
 /-- **A constraint with all its disjunctions kept is satisfied.** -/
-theorem kept_constraint_satisfied {K : Finset Rel} {q : QualifiedConstraint} {us : List Disjunction}
+theorem kept_constraint_satisfied {K : Finset Rel} {q : Constraint} {us : List Disjunction}
     (hsrc : translate? q = some us) (hq : ∀ u ∈ us, Kept K u) {R : Realization}
-    (hR : R ∈ relDenotes K) : modelsQC R q :=
+    (hR : R ∈ relDenotes K) : modelsC R q :=
   translate_sound hsrc (fun u hu => kept_disjunction_satisfied (hq u hu) hR)
 
 /-- **A violated constraint has a dropped disjunction.** -/
-theorem violated_has_dropped_disjunction {K : Finset Rel} {q : QualifiedConstraint}
+theorem violated_has_dropped_disjunction {K : Finset Rel} {q : Constraint}
     {us : List Disjunction} (hsrc : translate? q = some us) {R : Realization}
-    (hR : R ∈ relDenotes K) (hViol : ¬ modelsQC R q) : ∃ u ∈ us, ¬ Kept K u := by
+    (hR : R ∈ relDenotes K) (hViol : ¬ modelsC R q) : ∃ u ∈ us, ¬ Kept K u := by
   by_contra hNo
   push_neg at hNo
   exact hViol (kept_constraint_satisfied hsrc hNo hR)
@@ -644,12 +566,6 @@ theorem violated_has_dropped_disjunction {K : Finset Rel} {q : QualifiedConstrai
 --------------------------------------------------------------------------------
 -- 5. Examples
 --------------------------------------------------------------------------------
-
-/-- For `never` horizontal alignment, one box must be above the other. -/
-theorem never_horizontal_branches (a b : Atom) :
-    translate? ⟨.align {(a, b)} .horizontal, .never⟩ = some [[{.above a b}, {.above b a}]] := by
-  simp [translate?, pairConstraints, Finset.toList_singleton, alignRels,
-    negateConjunction, negateRelation]
 
 /-- The relation "`a` is left of `b`". -/
 abbrev leftOfRel := Rel.left
@@ -725,8 +641,7 @@ lemma leftOfRel_both_infeasible (a b : Atom) :
     keeps the order from `left` and the horizontal alignment from `directlyRight`. -/
 theorem directlyRight_partial_keep (a b : Atom) (hab : a ≠ b) :
     ∃ rs : List Rel,
-      translateProgram? [⟨.orientation {(a, b)} .left, .always⟩,
-                         ⟨.orientation {(a, b)} .directlyRight, .always⟩] =
+      translateProgram? [.orientation {(a, b)} .left, .orientation {(a, b)} .directlyRight] =
         some (conjuncts rs) ∧
       IsMaximumFeasible RFeasible rs.toFinset {.left b a, .aligned_h a b} := by
   refine ⟨[.left b a, .left a b, .aligned_h a b], ?_, ?_⟩
@@ -759,7 +674,7 @@ theorem directlyRight_partial_keep (a b : Atom) (hab : a ≠ b) :
       drops the other. -/
 theorem partial_keep (a b : Atom) (hab : a ≠ b) :
     (∀ M, IsMFS (fun P : Program => (denotes P).Nonempty)
-        {⟨.orientation {(a, b), (b, a)} .right, .always⟩} M → M = ∅) ∧
+        {.orientation {(a, b), (b, a)} .right} M → M = ∅) ∧
     (∀ D, IsMFS RFeasible {leftOfRel a b, leftOfRel b a} D →
         D.Nonempty ∧ D ≠ {leftOfRel a b, leftOfRel b a}) := by
   refine ⟨?_, ?_⟩

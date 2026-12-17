@@ -1,9 +1,8 @@
 /-
 # Spytial: Spatial Semantics
-* A program is a finite set of qualified spytial constraints.
-* Each constraint carries the YAML `hold:` qualifier, `always` or `never`.
+* A program is a finite set of Spytial constraints.
 * The denotation of a program is the set of well-formed realizations
-  that satisfy those qualified constraints.
+  that satisfy those constraints.
 -/
 
 import Mathlib.Data.Finset.Basic
@@ -133,18 +132,6 @@ inductive Constraint where
 | group₂      : Selector₂ → (addEdge : Bool) → Constraint
 | size        : (w h : PosRat) → Selector₁ → Constraint
 | hideatom    : Selector₁ → Constraint
-deriving DecidableEq
-
-/-- The YAML `hold:` qualifier on a source constraint. -/
-inductive HoldsMode where
-  | always
-  | never
-deriving DecidableEq, Repr
-
-/-- A source constraint with its `hold:` qualifier. -/
-structure QualifiedConstraint where
-  constraint : Constraint
-  holds : HoldsMode := .always
 deriving DecidableEq
 
 --------------------------------------------------------------------------------
@@ -303,9 +290,9 @@ noncomputable def sat_cyclic (R : Realization) (X : Selector₂) (rot : Rotation
 -- Satisfaction Predicates
 --------------------------------------------------------------------------------
 
-/-- Per-constraint satisfaction predicate (positive / `hold: always`). -/
+/-- Per-constraint satisfaction predicate. -/
 def modelsC (R : Realization) : Constraint → Prop
-| .orientation X d => sat_orientation      R X d
+| .orientation X d => sat_orientation R X d
 | .align       X a => sat_align       R X a
 | .size  w h   S   => sat_size        R w h S
 | .hideatom    S   => sat_hide        R S
@@ -313,79 +300,19 @@ def modelsC (R : Realization) : Constraint → Prop
 | .group₂      X _ => sat_group₂_core R X
 | .cyclic      X r => sat_cyclic      R X r
 
-/-- With `hold: never`, each eligible path must fail the cyclic constraint at every rotation. -/
-noncomputable def sat_never_cyclic (R : Realization) (X : Selector₂)
-    (rot : Rotation) : Prop :=
-  match rot with
-  | .clockwise =>
-      ∀ L ∈ maximalSimplePaths X, 2 < L.length →
-        ∀ k, k < L.length → ¬ allPairs_ok R L k
-  | .counterclockwise =>
-      ∀ L ∈ maximalSimplePaths X, 2 < L.reverse.length →
-        ∀ k, k < L.reverse.length → ¬ allPairs_ok R L.reverse k
+--------------------------------------------------------------------------------
+-- Programs and denotations
+--------------------------------------------------------------------------------
 
-/-- Negated constraint satisfaction (`hold: never`).
-
-    For `orientation` and `align`, no selected pair may satisfy the positive constraint.
-    For `cyclic`, no eligible maximal path may satisfy it at any rotation.
-    For instance, unequal top edges suffice for a pair of visible boxes to satisfy
-    `never` horizontal alignment. The diagram-element constraints in Counterfactuals
-    require one box to be above the other; this implies unequal top edges.
-
-    For the other constraints, `never` is the logical negation. -/
-def modelsNegC (R : Realization) : Constraint → Prop
-| .orientation X d => ∀ p ∈ X, ¬ sat_orientation R {p} d
-| .align X a       => ∀ p ∈ X, ¬ sat_align R {p} a
-| .cyclic X r      => sat_never_cyclic R X r
-| c                => ¬ modelsC R c
-
-/--
-Satisfaction for qualified constraints.  Dispatches to `modelsC` or
-`modelsNegC` based on the `HoldsMode`.
--/
-def modelsQC (R : Realization) : QualifiedConstraint → Prop
-| ⟨c, .always⟩ => modelsC R c
-| ⟨c, .never⟩  => modelsNegC R c
-
-@[simp] lemma modelsQC_always (R : Realization) (c : Constraint) :
-  modelsQC R ⟨c, .always⟩ ↔ modelsC R c := by
-  rfl
-
-@[simp] lemma modelsQC_never (R : Realization) (c : Constraint) :
-  modelsQC R ⟨c, .never⟩ ↔ modelsNegC R c := by
-  rfl
-
-
---------- Semantics ---------
-
-/--
- From a spatial perspective, the semantics of a program (set of qualified
- constraints) is the set of well-formed realizations that satisfy all of them.
-
- Program composition is set union,
- and a realization satisfies a program if it satisfies each qualified constraint.
--/
-
-abbrev Program := Finset QualifiedConstraint
+abbrev Program := Finset Constraint
 
 def compose (P Q : Program) : Program := P ∪ Q
 
-
-/-- Program satisfaction: a realization models a program iff it satisfies
-    every qualified constraint in the program. -/
+/-- A realization satisfies a program if it satisfies every constraint in it. -/
 def modelsP (R : Realization) (P : Program) : Prop :=
-  ∀ c ∈ P, modelsQC R c
+  ∀ c ∈ P, modelsC R c
 
---------------------------------------------------------------------------------
--- Denotational Semantics
---------------------------------------------------------------------------------
-
-
-/--
-The denotation of a *program* is the set of realizations
-that satisfy all qualified constraints in the program,
-and are well-formed.
--/
+/-- The well-formed realizations that satisfy the program. -/
 def denotes (P : Program) : Set Realization :=
   { R | R ∈ WF ∧ modelsP R P }
 
@@ -394,29 +321,42 @@ notation "⟦" P "⟧" => denotes P
 theorem denotes_empty : ⟦∅⟧ = WF := by
   ext R; simp [denotes, modelsP]
 
-
-
 --------------------------------------------------------------------------------
--- Key Meta Theorems
+-- Refinement and composition
 --------------------------------------------------------------------------------
 
-
-/-- Adding a qualified constraint refines the denotation (shrinks the set).
-    Singleton case of `antimonotonicity`. -/
-lemma refinement (P : Program) (C : QualifiedConstraint) :
-  denotes (P ∪ {C}) ⊆ ⟦P⟧ := by
-  intro R ⟨hWF, hSat⟩
-  exact ⟨hWF, fun c hc => hSat c (Finset.mem_union_left {C} hc)⟩
-
-
-/--
-**Antimonotonicity.** More constraints ⟹ smaller denotation.
-The denotation map is contravariant: `P ⊆ Q → ⟦Q⟧ ⊆ ⟦P⟧`.
--/
-theorem antimonotonicity {P Q : Program} (hPQ : P ⊆ Q) : (denotes Q) ⊆ (denotes P) := by
+/-- Adding constraints can only shrink the denotation. -/
+theorem antimonotonicity {P Q : Program} (hPQ : P ⊆ Q) : denotes Q ⊆ denotes P := by
   intro R ⟨hWF, hSat⟩
   exact ⟨hWF, fun c hc => hSat c (hPQ hc)⟩
 
+/-- Adding one constraint refines the program. -/
+lemma refinement (P : Program) (C : Constraint) : denotes (P ∪ {C}) ⊆ denotes P :=
+  antimonotonicity Finset.subset_union_left
+
+/-- Removing constraints preserves all realizations of the original program. -/
+lemma denotes_sdiff_supset (P Q : Program) : denotes P ⊆ denotes (P \ Q) :=
+  antimonotonicity Finset.sdiff_subset
+
+/-- Composition (program union) equals the intersection of individual
+    denotations. -/
+theorem compose_eq_inter (P Q : Program) :
+    denotes (compose P Q) = denotes P ∩ denotes Q := by
+  ext R
+  simp only [denotes, compose, modelsP, Set.mem_inter_iff, Set.mem_setOf]
+  constructor
+  · intro ⟨hWF, hSat⟩
+    exact ⟨⟨hWF, fun c hc => hSat c (Finset.mem_union_left Q hc)⟩,
+           ⟨hWF, fun c hc => hSat c (Finset.mem_union_right P hc)⟩⟩
+  · intro ⟨⟨hWF, hSatP⟩, ⟨_, hSatQ⟩⟩
+    exact ⟨hWF, fun c hc => by
+      rcases Finset.mem_union.mp hc with h | h
+      · exact hSatP c h
+      · exact hSatQ c h⟩
+
+--------------------------------------------------------------------------------
+-- Unsatisfiability
+--------------------------------------------------------------------------------
 
 /--
 The denotation of an unsatisfiable program is empty.
@@ -443,53 +383,6 @@ theorem unsat_iff_empty (P : Program) :
   constructor
   · exact empty_unsat
   · exact unsat_empty
-
-
---------------------------------------------------------------------------------
--- Denotation Set Difference
---------------------------------------------------------------------------------
-
-/-- Set difference of denotations: realizations satisfying P but not Q. -/
-def denoteDiff (P Q : Program) : Set Realization := denotes P \ denotes Q
-
-lemma denoteDiff_sub (P Q : Program) : denoteDiff P Q ⊆ denotes P :=
-  Set.diff_subset
-
-lemma denoteDiff_union (P Q : Program) :
-    denoteDiff P Q ∪ (denotes P ∩ denotes Q) = denotes P :=
-  Set.diff_union_inter (denotes P) (denotes Q)
-
-/-- The difference is empty iff ⟦P⟧ ⊆ ⟦Q⟧. -/
-lemma denoteDiff_empty_iff (P Q : Program) :
-    denoteDiff P Q = ∅ ↔ denotes P ⊆ denotes Q := by
-  simp [denoteDiff, Set.diff_eq_empty]
-
-/-- Adding constraints to P shrinks the difference. -/
-lemma denoteDiff_antitone_left {P₁ P₂ : Program} (h : P₁ ⊆ P₂) (Q : Program) :
-    denoteDiff P₂ Q ⊆ denoteDiff P₁ Q :=
-  Set.diff_subset_diff_left (antimonotonicity h)
-
-/-- Adding constraints to Q enlarges the difference (⟦Q⟧ shrinks,
-    so less is subtracted). -/
-lemma denoteDiff_antitone_right {Q₁ Q₂ : Program} (h : Q₁ ⊆ Q₂) (P : Program) :
-    denoteDiff P Q₁ ⊆ denoteDiff P Q₂ :=
-  Set.diff_subset_diff_right (antimonotonicity h)
-
-/-- Composition (program union) equals the intersection of individual
-    denotations. -/
-theorem compose_eq_inter (P Q : Program) :
-    denotes (compose P Q) = denotes P ∩ denotes Q := by
-  ext R
-  simp only [denotes, compose, modelsP, Set.mem_inter_iff, Set.mem_setOf]
-  constructor
-  · intro ⟨hWF, hSat⟩
-    exact ⟨⟨hWF, fun c hc => hSat c (Finset.mem_union_left Q hc)⟩,
-           ⟨hWF, fun c hc => hSat c (Finset.mem_union_right P hc)⟩⟩
-  · intro ⟨⟨hWF, hSatP⟩, ⟨_, hSatQ⟩⟩
-    exact ⟨hWF, fun c hc => by
-      rcases Finset.mem_union.mp hc with h | h
-      · exact hSatP c h
-      · exact hSatQ c h⟩
 
 --------------------------------------------------------------------------------
 -- Selectors: a lifted relation holds on each element separately
@@ -541,178 +434,6 @@ lemma sat_hide_iff_singletons (R : Realization) (S : Selector₁) :
   simp [sat_hide]
 
 --------------------------------------------------------------------------------
--- Negation: `never` against `always`
---------------------------------------------------------------------------------
-
-/-- `never` is the logical negation of `always` for the constraint `c`.
-
-    This is true for a constraint on one pair, and for `size`,
-    `hideatom` and the group constraints. It is not true for
-    `orientation` or `align` on a selector with more than one pair: when
-    some pairs are in the relation and some are not, the constraint holds
-    in no mode. -/
-def PureNeg (c : Constraint) : Prop := ∀ R, modelsNegC R c ↔ ¬ modelsC R c
-
-lemma pureNeg_orientation_singleton (p : Atom × Atom) (d : Direction) :
-    PureNeg (.orientation {p} d) := fun R => by simp [modelsNegC, modelsC]
-
-lemma pureNeg_align_singleton (p : Atom × Atom) (a : AlignDir) :
-    PureNeg (.align {p} a) := fun R => by simp [modelsNegC, modelsC]
-
-lemma pureNeg_size (w h : PosRat) (S : Selector₁) : PureNeg (.size w h S) :=
-  fun _ => Iff.rfl
-
-lemma pureNeg_hideatom (S : Selector₁) : PureNeg (.hideatom S) :=
-  fun _ => Iff.rfl
-
-lemma pureNeg_group₁ (S : Selector₁) : PureNeg (.group₁ S) := fun _ => Iff.rfl
-
-lemma pureNeg_group₂ (X : Selector₂) (e : Bool) : PureNeg (.group₂ X e) :=
-  fun _ => Iff.rfl
-
-/-- Exhaustiveness: if `never` is the logical negation for `c`, each
-    realization satisfies one mode. -/
-theorem pure_neg_exhaustive (c : Constraint) (hc : PureNeg c)
-    (R : Realization) : modelsC R c ∨ modelsNegC R c := by
-  by_cases h : modelsC R c
-  · exact Or.inl h
-  · exact Or.inr ((hc R).mpr h)
-
-/-- Exclusivity: if `never` is the logical negation for `c`, no
-    realization satisfies the two modes. -/
-theorem pure_neg_exclusive (c : Constraint) (hc : PureNeg c)
-    (R : Realization) : ¬ (modelsC R c ∧ modelsNegC R c) :=
-  fun ⟨hPos, hNeg⟩ => (hc R).mp hNeg hPos
-
-/-- For a non-empty selector, no realization satisfies an orientation
-    constraint in the two modes. -/
-theorem orientation_exclusive {X : Selector₂} (d : Direction)
-    (hNE : X.Nonempty) (R : Realization) :
-    ¬ (modelsC R (.orientation X d) ∧ modelsNegC R (.orientation X d)) := by
-  obtain ⟨p, hp⟩ := hNE
-  exact fun ⟨hPos, hNeg⟩ =>
-    hNeg p hp ((sat_orientation_iff_singletons R X d).mp hPos p hp)
-
-/-- For a non-empty selector, no realization satisfies an alignment
-    constraint in the two modes. -/
-theorem align_exclusive {X : Selector₂} (a : AlignDir)
-    (hNE : X.Nonempty) (R : Realization) :
-    ¬ (modelsC R (.align X a) ∧ modelsNegC R (.align X a)) := by
-  obtain ⟨p, hp⟩ := hNE
-  exact fun ⟨hPos, hNeg⟩ =>
-    hNeg p hp ((sat_align_iff_singletons R X a).mp hPos p hp)
-
-/-- A program with `holds: always` and `holds: never` for the same
-    constraint is unsatisfiable, if the two modes exclude each other. -/
-theorem always_never_unsat (P : Program) (c : Constraint)
-    (hEx : ∀ R, ¬ (modelsC R c ∧ modelsNegC R c))
-    (hA : ⟨c, .always⟩ ∈ P) (hN : ⟨c, .never⟩ ∈ P) :
-    denotes P = ∅ := by
-  apply unsat_empty
-  intro R _ hSat
-  exact hEx R ⟨hSat _ hA, hSat _ hN⟩
-
-/-- An orientation constraint on a non-empty selector, in the two modes,
-    is unsatisfiable. -/
-lemma orientation_always_never_unsat (P : Program) (X : Selector₂)
-    (d : Direction) (hNE : X.Nonempty)
-    (hA : ⟨.orientation X d, .always⟩ ∈ P)
-    (hN : ⟨.orientation X d, .never⟩ ∈ P) :
-    denotes P = ∅ :=
-  always_never_unsat P (.orientation X d) (orientation_exclusive d hNE) hA hN
-
---------------------------------------------------------------------------------
--- Set Difference Decomposition
---------------------------------------------------------------------------------
-
-/-- Finset-level program difference: ⟦P \ Q⟧ ⊇ ⟦P⟧.
-    Removing constraints from P weakens the program. -/
-lemma denotes_sdiff_supset (P Q : Program) : denotes P ⊆ denotes (P \ Q) :=
-  antimonotonicity Finset.sdiff_subset
-
-/-- The denotation set-difference is contained in the program-difference
-    denotation: ⟦P⟧ \ ⟦Q⟧ ⊆ ⟦P \ Q⟧. -/
-lemma denoteDiff_sub_sdiff (P Q : Program) : denoteDiff P Q ⊆ denotes (P \ Q) :=
-  Set.diff_subset.trans (denotes_sdiff_supset P Q)
-
-/-- Flip the holds mode of a qualified constraint.
-    `always ↔ never` — used to express "violates q" as "satisfies flipMode q". -/
-def flipMode : QualifiedConstraint → QualifiedConstraint
-| ⟨c, .always⟩ => ⟨c, .never⟩
-| ⟨c, .never⟩  => ⟨c, .always⟩
-
-/-- Flipping the mode negates satisfaction, if `never` is the logical
-    negation for the constraint. -/
-lemma flipMode_neg (q : QualifiedConstraint) (hq : PureNeg q.constraint)
-    (R : Realization) :
-    modelsQC R (flipMode q) ↔ ¬ modelsQC R q := by
-  rcases q with ⟨c, (_ | _)⟩
-  · exact hq R
-  · exact ⟨fun h hN => (hq R).mp hN h,
-           fun h => by by_contra hC; exact h ((hq R).mpr hC)⟩
-
-/-- **Set difference decomposition.**
-
-    ⟦P⟧ \ ⟦Q⟧ = ⋃ q ∈ Q, ⟦P ∪ {flipMode q}⟧
-
-    Each summand adds the negation of one specific constraint from Q.
-    This shows that the denotation algebra is closed under set difference
-    up to finite union (which programs cannot express internally, since
-    programs are conjunctive).
-
-    The constraints of `Q` must have `never` as their logical negation
-    (`PureNeg`). This is true when each orientation and alignment
-    constraint of `Q` is on one pair. -/
-theorem denoteDiff_decompose (P Q : Program)
-    (hQ : ∀ q ∈ Q, PureNeg q.constraint) :
-    denoteDiff P Q = ⋃ q ∈ Q, denotes (P ∪ {flipMode q}) := by
-  ext R
-  simp only [denoteDiff, Set.mem_diff, Set.mem_iUnion₂]
-  constructor
-  · -- Forward: R ∈ ⟦P⟧ ∧ R ∉ ⟦Q⟧ → ∃ q ∈ Q, R ∈ ⟦P ∪ {flipMode q}⟧
-    intro ⟨hRP, hRQ⟩
-    have hWF : R ∈ WF := hRP.1
-    have hNMQ : ¬ modelsP R Q := fun h => hRQ ⟨hWF, h⟩
-    simp only [modelsP] at hNMQ; push_neg at hNMQ
-    obtain ⟨q, hqQ, hNeg⟩ := hNMQ
-    refine ⟨q, hqQ, hWF, fun c hc => ?_⟩
-    rcases Finset.mem_union.mp hc with hP | hF
-    · exact hRP.2 c hP
-    · rw [Finset.mem_singleton.mp hF]
-      exact (flipMode_neg q (hQ q hqQ) R).mpr hNeg
-  · -- Reverse: ∃ q ∈ Q, R ∈ ⟦P ∪ {flipMode q}⟧ → R ∈ ⟦P⟧ ∧ R ∉ ⟦Q⟧
-    intro ⟨q, hqQ, hWF, hSat⟩
-    refine ⟨⟨hWF, fun c hc => hSat c (Finset.mem_union_left _ hc)⟩, ?_⟩
-    intro ⟨_, hMQ⟩
-    have hFlip := hSat (flipMode q) (Finset.mem_union_right _ (Finset.mem_singleton.mpr rfl))
-    rw [flipMode_neg q (hQ q hqQ) R] at hFlip
-    exact hFlip (hMQ q hqQ)
-
-/-- **Under-approximation of set difference.** For any q ∈ Q,
-    ⟦P ∪ {flipMode q}⟧ ⊆ ⟦P⟧ \ ⟦Q⟧.
-    If R satisfies flip(q), it violates q, so `modelsP R Q` fails.
-    -/
-lemma denoteDiff_approx (P Q : Program) (q : QualifiedConstraint)
-    (hq : q ∈ Q) (hPure : PureNeg q.constraint) :
-    denotes (P ∪ {flipMode q}) ⊆ denoteDiff P Q := by
-  intro R hR
-  refine ⟨antimonotonicity Finset.subset_union_left hR, ?_⟩
-  intro ⟨_, hSatQ⟩
-  obtain ⟨_, hSatPF⟩ := hR
-  have hFlip := hSatPF (flipMode q) (Finset.mem_union_right _ (Finset.mem_singleton.mpr rfl))
-  exact ((flipMode_neg q hPure R).mp hFlip) (hSatQ q hq)
-
-/-- **Existence of a program under-approximating set difference.**
-    For any programs P and Q with q ∈ Q, there exists a program M whose
-    denotation is contained in ⟦P⟧ \ ⟦Q⟧. Direct corollary of
-    `denoteDiff_approx`. -/
-lemma denoteDiff_witness (P Q : Program)
-    (q : QualifiedConstraint) (hq : q ∈ Q) (hPure : PureNeg q.constraint) :
-    ∃ M : Program, denotes M ⊆ denoteDiff P Q :=
-  ⟨P ∪ {flipMode q}, denoteDiff_approx P Q q hq hPure⟩
-
-
---------------------------------------------------------------------------------
 -- Program Equivalence & Algebraic Structure
 --------------------------------------------------------------------------------
 
@@ -722,7 +443,7 @@ def prog_equiv (P Q : Program) : Prop := denotes P = denotes Q
 
 infix:50 " ≃ₚ " => prog_equiv
 
-/-- Denotation is always within the well-formed universe. -/
+/-- Every realization in a program’s denotation is well-formed. -/
 theorem denotes_sub_WF (P : Program) : denotes P ⊆ WF := by
   intro R hR; exact hR.1
 
@@ -801,13 +522,13 @@ theorem full_abstraction (P Q : Program) : P ≃ₚ Q ↔ P ≈ₒ Q :=
 -- Semantic Entailment
 --------------------------------------------------------------------------------
 
-/-- Semantic entailment: program P entails qualified constraint q
+/-- Semantic entailment: program P entails constraint q
     iff every realization in ⟦P⟧ satisfies q. -/
-def entails (P : Program) (q : QualifiedConstraint) : Prop :=
-  ∀ R ∈ denotes P, modelsQC R q
+def entails (P : Program) (q : Constraint) : Prop :=
+  ∀ R ∈ denotes P, modelsC R q
 
 /-- Entailment is equivalent to denotation inclusion. -/
-theorem entails_iff_subset (P : Program) (q : QualifiedConstraint) :
+theorem entails_iff_subset (P : Program) (q : Constraint) :
     entails P q ↔ denotes P ⊆ denotes {q} := by
   constructor
   · intro hE R hR
@@ -819,7 +540,7 @@ theorem entails_iff_subset (P : Program) (q : QualifiedConstraint) :
     exact this.2 q (Finset.mem_singleton.mpr rfl)
 
 /-- **Redundancy**: adding an already-entailed constraint is a no-op. -/
-theorem constraint_redundant (P : Program) (q : QualifiedConstraint)
+theorem constraint_redundant (P : Program) (q : Constraint)
     (hE : entails P q) : P ≃ₚ (P ∪ {q}) := by
   ext R
   simp only [denotes, modelsP, Set.mem_setOf]
@@ -849,7 +570,7 @@ def atoms_of_constraint : Constraint → Finset Atom
 
 /-- Atoms mentioned by a program. -/
 def atoms_of_program (P : Program) : Finset Atom :=
-  P.biUnion (fun qc => atoms_of_constraint qc.constraint)
+  P.biUnion atoms_of_constraint
 
 --------------------------------------------------------------------------------
 -- Cyclic Constraint Properties
@@ -960,8 +681,8 @@ lemma leftOf_irrefl {b : Box} (hw : 0 < b.width) : ¬ leftOf b b := by
     are contradictory. E.g., requiring atoms to be both left and right
     of each other simultaneously is unsatisfiable. -/
 theorem opposite_orientation_unsat (P : Program) (X : Selector₂)
-    (hA : ⟨.orientation X .left, .always⟩ ∈ P)
-    (hB : ⟨.orientation X .right, .always⟩ ∈ P)
+    (hA : .orientation X .left ∈ P)
+    (hB : .orientation X .right ∈ P)
     (hNE : X.Nonempty) :
     denotes P = ∅ := by
   apply unsat_empty
@@ -986,8 +707,8 @@ theorem opposite_orientation_unsat (P : Program) (X : Selector₂)
 /-- Above/below contradiction: requiring atoms to be both above and below
     each other simultaneously is unsatisfiable. -/
 theorem opposite_vertical_unsat (P : Program) (X : Selector₂)
-    (hA : ⟨.orientation X .above, .always⟩ ∈ P)
-    (hB : ⟨.orientation X .below, .always⟩ ∈ P)
+    (hA : .orientation X .above ∈ P)
+    (hB : .orientation X .below ∈ P)
     (hNE : X.Nonempty) :
     denotes P = ∅ := by
   apply unsat_empty
@@ -1026,20 +747,10 @@ theorem opposite_vertical_unsat (P : Program) (X : Selector₂)
 
 -- Unsatisfiability
 #check unsat_iff_empty     -- ⟦P⟧ = ∅ ↔ unsatisfiable
-#check always_never_unsat  -- always + never = ∅
-
--- Negation
-#check PureNeg             -- never is the logical negation for c
-#check pure_neg_exhaustive -- PureNeg c → modelsC ∨ modelsNegC
-#check pure_neg_exclusive  -- PureNeg c → ¬(modelsC ∧ modelsNegC)
-#check orientation_exclusive -- X non-empty → ¬(always ∧ never)
 
 -- Entailment
 #check entails_iff_subset  -- entails P q ↔ ⟦P⟧ ⊆ ⟦{q}⟧
 #check constraint_redundant -- entailed ⟹ no-op
-
--- Closure / Approximation
-#check denoteDiff_decompose -- ⟦P⟧ \ ⟦Q⟧ = ⋃ q ∈ Q, ⟦P ∪ {flip q}⟧
 
 -- Constraint-Specific Contradictions
 #check opposite_orientation_unsat -- left + right = ∅
