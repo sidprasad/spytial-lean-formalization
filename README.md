@@ -83,18 +83,23 @@ For a fixed datum, `covered_refinement` proves
 Positive P → P ⊆ Q → ∀ R' ∈ D A Q, ∃ R ∈ D A P, Restricts R' R
 ```
 
-Only the smaller program must consist entirely of `always` rules. The added rules
+The theorem assumes that every rule in the smaller program uses `always`. Added rules
 may use either qualifier. The proof needs no assumption that all selector atoms
 belong to `A`. The witness preserves the exact box at every surviving atom, including
 its coordinates and dimensions. This existence result makes no prediction about
 two independent runs of a renderer.
 
-The construction keeps all old boxes and restores only newly hidden atoms. It
-bounds the right edges of the old boxes and places disjoint unit boxes farther
-right. Capping the right edge of each group boundary at that bound preserves
-exactly the original members. This works for unary groups and for each binary
-key, even if the key itself has no box. Both cyclic directions keep the same
+Start with a drawing of the larger program `Q`. To obtain a witness for `P`,
+keep every box and restore only the atoms hidden by the added rules. Choose
+an upper bound on the existing right edges. Cap each group boundary at this
+bound and place the restored atoms farther right in disjoint unit boxes.
+This preserves group membership for unary groups and for each binary key,
+even when the key itself has no box. Both cyclic directions keep the same
 rotation on every eligible maximal path.
+
+Here group membership uses `contains` from [Main.lean](Main.lean). It tests
+whether the boundary contains the entire box. The proof makes no claim about
+partial intersections with nonmembers, edge rendering, or visibility flags.
 
 When `P ⊆ Q` and the visible sets agree, `D_subset_of_same_visibility` gives
 `D A Q ⊆ D A P` for arbitrary qualifiers. Equality of `H P` and `H Q` suffices
@@ -113,7 +118,9 @@ and `unsat_iff_empty` concern `⟦P⟧` in Main. Every covered drawing belongs t
 `⟦P⟧` (`D_subset_denotes`). Thus an empty original denotation implies an empty
 covered one. The covered emptiness test `D_unsat_iff` quantifies over well-formed
 drawings with the required domain. The one-atom hiding example also rules out a
-general intersection law for covered denotations.
+general intersection law for covered denotations. For example, let `P` be
+empty and let `Q` hide the only atom in `A`. The intersection of their covered
+denotations is empty, while `D A (P ∪ Q)` contains the blank drawing.
 
 Run `lake build Coverage` to check this module or `lake build` for all default targets.
 
@@ -146,15 +153,21 @@ this violates the source-level group requirement.
 
 ## Theorems You Can Check
 
-Open `Main.lean` in VS Code (with Lean 4 extension) and:
-- Hover over `theorem refinement` to see its type
-- Click "Go to Definition" on `denotes` to inspect the denotation
-- Use `#check` commands (add at end of file):
-  ```lean
-  #check refinement
-  #check antimonotonicity
-  #check unsat_iff_empty
-  ```
+After `lake build`, save this example as `Check.lean` in the project root and
+run `lake env lean Check.lean`. Importing `Coverage` also imports `Main`.
+
+```lean
+import Coverage
+open Spytial
+
+#check refinement
+#check antimonotonicity
+#check unsat_iff_empty
+#check covered_refinement
+#check D_subset_of_same_visibility
+#check never_group_counterexample
+#print axioms covered_refinement
+```
 
 ## Dependencies
 

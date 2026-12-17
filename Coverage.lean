@@ -5,7 +5,9 @@ import Main
 
 The datum supplies a finite set of atoms independently of all selectors. The covered
 denotation adds an exact domain condition to the satisfaction semantics in Main.
-When a larger program hides more atoms, refinement preserves each surviving box.
+For a positive starting program, each covered drawing of an extension is the
+restriction of some covered drawing of the original program. With negative rules
+in the starting program this can fail, as shown by `never_group_counterexample`.
 -/
 
 namespace Spytial
