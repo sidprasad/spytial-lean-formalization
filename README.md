@@ -1,223 +1,141 @@
-# Spytial Semantics Mechanization (Lean 4)
+# Spytial’s spatial semantics in Lean 4
 
-This artifact contains a mechanized formalization of the Spytial spatial layout semantics.
+Spytial lets programmers specify how to lay out a runtime value. This
+repository formalizes Spytial’s spatial constraints and proves which atoms
+must appear, what adding a constraint preserves, and what can be retained
+when constraints conflict.
 
-## Quick Start
+[Atom coverage](#atom-coverage) · [Refinement](#refinement) · [Counterfactuals](#counterfactuals) · [Check the proofs](#check-the-proofs)
 
-**Prerequisites:**
-- [Lean 4](https://leanprover.github.io/lean4/doc/setup.html) (tested with version 4.x)
-- [elan](https://github.com/leanprover/elan) (Lean version manager, recommended)
+## A two-atom example
 
-**Installation:**
-```bash
-# Clone or extract the artifact
-cd lean-mech
+Suppose a value contains two atoms, `a` and `b`. We ask for a box of width 2
+and height 1 for `a`. A single 2 × 1 box for `a` satisfies that request.
+We can still add a box for `b` without moving or resizing the box for `a`.
 
-# Install dependencies (Mathlib)
-lake exe cache get
-lake build
-```
+Now we add `hideAtom(b)`. The same one-box realization satisfies both
+constraints. It is now **maximal**. Adding a box for `b` would violate the
+new constraint.
 
-**Verify the mechanization:**
-```bash
-# Check the semantics, atom coverage, and counterfactuals
-lake build
-
-# Interactive exploration (VS Code with Lean 4 extension recommended)
-code Main.lean
-```
-
-## What's Mechanized
-
-The three default modules cover spatial semantics, atom coverage, and
-counterfactual diagrams. [Main.lean](Main.lean) defines the spatial semantics.
-
-1. **Core definitions**:
-   - Atoms, Boxes, Realizations
-   - Well-formedness conditions
-   - Selectors (unary and binary)
-
-2. **Constraint semantics**:
-   - Orientation constraints (8 directions)
-   - Alignment constraints (horizontal/vertical)
-   - Cyclic constraints (clockwise/counterclockwise on maximal paths)
-   - Grouping constraints (unary `group₁`, binary `group₂`)
-   - Size and hiding constraints
-
-3. **Denotational semantics** :
-   - A program is a finite set of constraints (`Finset Constraint`)
-   - Program composition (set union)
-   - A realization satisfies the program (`modelsP`) if it satisfies each constraint (`modelsC`)
-   - Denotation `⟦P⟧` as the set of well-formed realizations satisfying a program
-
-4. **Meta-theorems** :
-   - **Refinement**: Adding constraints shrinks denotation (`⟦P ∪ {C}⟧ ⊆ ⟦P⟧`)
-   - **Antimonotonicity**: Larger programs have smaller denotations (`P ⊆ Q ⟹ ⟦Q⟧ ⊆ ⟦P⟧`)
-   - **Unsatisfiability**: A program is unsat iff its denotation is empty
-
-## Satisfying realizations and printable diagrams
-
-[Main.lean](Main.lean) defines `denotes P` (also written `⟦P⟧`) without fixing a
-datum. It contains all well-formed partial maps `R : Atom → Option Box` satisfying
-every rule in `P`. Every box has positive dimensions. A size rule requires a
-box of the specified dimensions at each selected atom. A `hideatom` rule
-requires `none` at each selected atom. Both test the same map, so selecting
-one atom for both rules makes the program unsatisfiable (`size_hide_conflict`).
-
-[Coverage.lean](Coverage.lean) fixes a finite datum `A`. Selectors have already
-been evaluated on the original datum and stay fixed as rules are added.
-
-- **Satisfying realizations** (`denotesOn A P`) are the elements of `denotes P`
-  with no boxes outside `A`. They may omit atoms. Adding any rule filters
-  this set exactly (`denotesOn_insert`). Program inclusion reverses set
-  inclusion (`denotesOn_antimono`), and composition is intersection
-  (`denotesOn_compose`).
-- **Printable diagrams** (`D A P`) are the maximal elements of `denotesOn A P`.
-  A diagram is maximal if no satisfying extension on `A` can add a box while
-  preserving every existing box exactly (`MaximalOn`).
-
-The table lists the possible domains for `A = {a, b}` with distinct atoms.
-
-| Rules so far | Satisfying domains | Printable domains |
+| Program so far | Possible domains of satisfying realizations | Domain of every maximal realization |
 | --- | --- | --- |
-| Empty program | `∅`, `{a}`, `{b}`, `{a, b}` | `{a, b}` |
-| Add size 2 × 1 for `a` | `{a}`, `{a, b}` | `{a, b}` |
-| Also hide `b` | `{a}` | `{a}` |
+| Empty | `∅`, `{a}`, `{b}`, `{a, b}` | `{a, b}` |
+| Add `size(a, 2, 1)` | `{a}`, `{a, b}` | `{a, b}` |
+| Add `hideAtom(b)` | `{a}` | `{a}` |
 
-`size_then_hide` exhibits a one-box solution to the size rule that becomes
-printable once `b` is hidden. It keeps exactly the same box for `a`.
+[`size_then_hide`](Coverage.lean#L537) checks this example in Lean.
 
-### Why maximality gives coverage
+## Satisfaction and maximality
 
-`complete_coverage` extends any satisfying realization on the datum to a
-printable diagram without moving or resizing any existing box. The proof
-places missing unhidden atoms in disjoint unit boxes to the right of all old
-boxes. It caps group boundaries at an upper bound on the old right edges, keeping members
-inside and new boxes outside. Consequently `D A P` is empty exactly when
-`denotesOn A P` is empty (`D_eq_empty_iff`).
+[Main.lean](Main.lean) defines a **realization** as a partial function from
+atoms to boxes. In Lean, `R : Atom → Option Box`. Each box has rational
+coordinates and positive width and height. In a well-formed realization,
+distinct atoms with boxes have distinct, nonoverlapping boxes.
 
-`coverage_iff_maximal` proves that the printable diagrams are exactly the
-models with domain `A \ H P`, where `H P` is the union of all hide selectors.
-Each datum atom has a positive-sized box precisely when no hide rule selects
-it (`atom_coverage`). Even atoms mentioned by no rule appear.
+A program `P` is a finite set of constraints. `⟦P⟧` contains the well-formed
+realizations that satisfy every constraint in `P`. Size, hiding, alignment,
+orientation, grouping, and cyclic order all constrain the same `R`.
+
+[Coverage.lean](Coverage.lean) fixes the finite set `A` of atoms in the
+value, including atoms that no selector mentions. Selectors are evaluated
+on that value. Hiding an atom leaves the results of all selectors unchanged.
+
+- [`denotesOn A P`](Coverage.lean#L21) contains the realizations in `⟦P⟧`
+  whose domains are subsets of `A`.
+- [`D A P`](Coverage.lean#L47) contains the **maximal** elements of
+  `denotesOn A P`. A realization is maximal if it satisfies `P` on `A` and
+  there is no way to add boxes for more atoms in `A` while satisfying `P`
+  and keeping every existing box fixed in both position and size.
+
+### Atom coverage
+
+**In every maximal realization, an atom of the value has a box if and only
+if no `hideAtom` constraint selects it** ([`atom_coverage`](Coverage.lean#L371)).
+In particular, asking to align two atoms cannot cause a third to disappear.
+
+The key step is [`complete_coverage`](Coverage.lean#L325). Every satisfying
+realization on `A` extends to a maximal one without moving or resizing any
+existing box. This holds even for [groups](Main.lean#L169), where every
+displayed nonmember must lie strictly outside the boundary of a group of
+two or more atoms. The proof bounds the right edge of each group without
+excluding any member, then places the missing boxes for unhidden atoms
+to the right of all existing boxes and groups.
+
+It follows that [requiring maximality preserves satisfiability](Coverage.lean#L331).
+The guarantee concerns the atoms supplied by the host language.
 
 ### Refinement
 
-If `P ⊆ Q`, every printable diagram of `Q` is a restriction of some printable
-diagram of `P` (`covered_refinement`). Surviving boxes keep their coordinates
-and dimensions. This relates sets of diagrams and makes no prediction about
-two independent renderer runs.
+If we add a constraint to `P`, we keep [exactly those realizations of
+`P` that satisfy the new constraint](Coverage.lean#L24). This holds even
+for `hideAtom`. Combining two programs by union gives [the intersection
+of their denotations](Coverage.lean#L33) on `A`.
 
-- If the visible atoms agree, `D A Q ⊆ D A P` (`D_subset_of_same_visibility`).
-  Adding one rule with unchanged visibility filters the printable diagrams
-  exactly (`D_insert_of_same_visibility`). Size always has this property
-  (`D_insert_size`).
-- When adding `hideatom S` leaves a satisfying realization on `A`,
-  `D_insert_hide` proves the following equality. The right side takes the
-  image of the old printable diagrams under restriction away from `S`.
+For maximal realizations, the two-atom example shows why inclusion can fail.
+The realization with just `a` became maximal only after we hid `b`.
 
-  ```lean
-  D A (insert (.hideatom S) P) = restrictAway S '' D A P
-  ```
-
-For the image law, a solution of the extended program witnesses that the
-selected atoms can be absent. By `modelsP_restrict`, any old solution can
-drop those atoms. Every required group member still has its box, a binary
-group key need not have a box, and deleting outsiders preserves separation.
-For either cyclic direction, the paths and pairs depend only on the selector
-and direction, so each old solution can keep its own witnessing rotation.
-Ordinary inclusion can fail when visibility changes. Hiding the only datum
-atom leaves just the blank diagram (`hide_singleton`, `hide_breaks_inclusion`).
-
-### Group boundaries
-
-Unary and keyed groups share `groupFits` in [Main.lean](Main.lean). A group
-of two or more members must contain every member box and leave each displayed
-nonmember strictly to its left, right, above, or below (`outside`). Crossing
-or touching the boundary fails. Empty selections impose no requirement.
-A singleton needs its member's box and uses ordinary box non-overlap.
-
-For example, place two members at `[0,1] × [0,2]` and `[4,5] × [0,2]`.
-The nonmember `[2,3] × [1,3]` misses both members but crosses the bottom of
-every tight enclosing rectangle. Enlarging the rectangle cannot separate it.
-`middle_violates_group_separation` proves the obstruction for both group forms.
-
-These results concern boxes for atoms already in the supplied datum.
-They do not cover host extraction, projection, arrows, or perceptual salience.
-Positive rational dimensions give no minimum size in pixels.
+- **In general.** If `P ⊆ Q`, every maximal realization of `Q`
+  is a [restriction of some maximal realization of `P`](Coverage.lean#L386).
+  Every box that remains has the same position and dimensions in both.
+- **Keeping the same atoms visible.** The [maximal realizations after adding
+  a constraint](Coverage.lean#L403) are exactly the earlier maximal realizations
+  that satisfy it. This applies to every [size constraint](Coverage.lean#L409).
+- **Adding `hideAtom(S)`.** If the extended program is satisfiable on `A`,
+  removing the boxes for `S` from *any* earlier maximal realization gives
+  a maximal realization of the extended program. [Every such realization
+  arises this way](Coverage.lean#L424).
 
 ## Counterfactuals
 
-`translate?` translates orientation, alignment, and cyclic constraints into
-disjunctions of diagram-element relations. `denotes_eq_translated` proves that
-whenever this translation succeeds for a program, it preserves the program's denotation.
+Suppose we ask that `b` lie both to the left of `a` and directly to its right.
+The two orders conflict. The horizontal alignment required by `directlyRight`
+can still hold. [`directlyRight_partial_keep`](Counterfactuals.lean#L642) shows
+how to keep that alignment together with the first ordering.
 
-`IsCounterfactual` defines which drawings qualify as counterfactuals. On the branch
-used for the reported IIS, the drawing must realize a **maximum-cardinality feasible
-subset of the diagram-element requirements**. Several subsets can tie for the maximum.
-Every counterfactual drawing violates at least one requirement from every IIS on the
-branch (`counterfactual_violates_each_iis`).
+[Counterfactuals.lean](Counterfactuals.lean) fixes the solver branch used to
+report a conflict. A counterfactual satisfies a **maximum-cardinality feasible
+subset** of the requirements on that branch. A single source constraint can
+contribute several requirements, as `directlyRight` does above.
 
-The counting unit is a diagram-element requirement. For example, `directlyRight`
-requires both an order and horizontal alignment. If the order conflicts, a
-maximum feasible subset can still retain the alignment. A selected cyclic
-rotation contributes its individual pairwise relations. A group side counts
-once, even when it requires several relations to hold together.
+An **irreducible infeasible subsystem** (IIS) is an infeasible set of
+requirements that becomes feasible upon removing any one member. Every
+counterfactual [violates at least one requirement from each IIS](Counterfactuals.lean#L313)
+and [retains every requirement that belongs to no IIS](Counterfactuals.lean#L139).
 
-`BranchFeasible` means that a single well-formed
-realization satisfies every relation in the retained requirements.
-`first_repair_isMaximum` proves optimality for search by increasing deletion
-budget, assuming downward-closed feasibility and a valid conflict extractor.
-`exists_first_repair` proves that a successful budget exists when the empty
-set is feasible. [Counterfactuals.lean](Counterfactuals.lean)
+For orientation, alignment, and cyclic order, [translation into spatial
+relations preserves the program’s denotation](Counterfactuals.lean#L533).
+Searching in order of increasing deletion budget yields a [maximum-cardinality
+feasible subset at the first successful budget](Counterfactuals.lean#L205).
+This assumes that subsets of feasible sets are feasible and that the conflict
+extractor returns an infeasible subset whenever its input is infeasible.
 
-In the three-box example, the rectangle must contain exactly 0 and 2. If the
-counterfactual keeps the equal-height row 0, 1, 2, every rectangle containing
-both endpoints also contains 1. `row_middle_violates_exact_group` proves that
-this violates the source-level group requirement.
+## Check the proofs
 
-## Theorems You Can Check
+Install [elan](https://github.com/leanprover/elan), then run these commands
+from the repository root. [lean-toolchain](lean-toolchain) pins Lean 4.24.0.
 
-After `lake build`, save this example as `Check.lean` in the project root and
-run `lake lean Check.lean`. Importing `Coverage` also imports `Main`.
-
-```lean
-import Coverage
-open Spytial
-
-#check denotesOn_insert
-#check denotesOn_antimono
-#check denotesOn_compose
-#check coverage_iff_maximal
-#check atom_coverage
-#check complete_coverage
-#check D_eq_empty_iff
-#check covered_refinement
-#check D_insert_of_same_visibility
-#check D_insert_size
-#check D_insert_hide
-#check size_then_hide
-#print axioms modelsP_restrict
-#print axioms D_insert_hide
-```
-
-## Dependencies
-
-- **Mathlib**: for real numbers (`ℝ`), rationals (`ℚ`), finsets, basic tactics
-- **Std**: for HashMap (used in cyclic path enumeration)
-
-All dependencies are managed via `lakefile.lean` and fetched by `lake exe cache get`.
-
-## Troubleshooting
-
-**Build fails with "unknown package 'Mathlib'":**
-```bash
+```sh
 lake exe cache get
 lake build
 ```
 
-**VS Code doesn't show Lean goals:**
-- Install the official Lean 4 extension
-- Ensure `elan` is in your PATH
-- Restart VS Code
+The default build checks `Main`, `Coverage`, and `Counterfactuals`.
+[CyclicConjecture.lean](CyclicConjecture.lean) contains an open conjecture
+about requiring both cyclic orders on the same selector. It is separate
+from the default build.
 
+To inspect the statements and the axioms used by a proof, save this as
+`Check.lean` in the repository root and run `lake lean Check.lean`.
+
+```lean
+import Coverage
+import Counterfactuals
+open Spytial
+
+#check size_then_hide
+#check atom_coverage
+#check covered_refinement
+#check D_insert_hide
+#print axioms D_insert_hide
+#check Counterfactual.directlyRight_partial_keep
+```
