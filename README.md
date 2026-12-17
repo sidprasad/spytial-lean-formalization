@@ -55,25 +55,62 @@ This Lean file (`Main.lean`) formalizes:
 
 ## Atom coverage on a fixed datum
 
-[Coverage.lean](Coverage.lean) adds a separate denotation `D A P`. The datum
-supplies a finite set of atoms `A`, including isolated atoms. Selectors are
-already evaluated. The program footprint `atoms_of_program P` does not determine
-the datum.
+Suppose five philosophers share five forks, but the datum contains a sixth
+fork that no philosopher uses. A layout rule that follows the philosophers'
+references will never mention that fork. Must the drawing include it?
 
-A drawing belongs to `D A P` exactly when it is well formed, satisfies `P`, and
-has domain `A \ H P`. Here `H P` is the union of selectors of `always hideatom`
-rules. Boxes keep their strictly positive rational dimensions. Theorems
-`covered_visible_iff` and `covered_none_iff` characterize presence and absence,
-including absence outside `A`.
+The original `denotes` in [Main.lean](Main.lean) allows the blank drawing for
+the empty program. [Coverage.lean](Coverage.lean) fixes
+a finite atom set `A` supplied by the datum, independently of the atoms mentioned
+in the program. Selectors have already been evaluated on this datum.
 
-- `D_empty` and `D_empty_nonempty` show that every finite datum admits a drawing
-  of the empty program and every such drawing covers exactly the datum.
-- `unmentioned_visible` gives a box to every unmentioned atom in the datum.
-  In `hide_one_of_two`, hiding one atom leaves the other visible.
-- `hide_singleton` and `hide_breaks_inclusion` show that hiding the only atom
-  leaves just the blank drawing. The empty program requires that atom to be visible.
-- `size_hide_conflict` shows that a positive size rule and a positive hide rule
-  selecting the same atom leave no covered drawing.
+### Coverage theorem
+
+Consider a well-formed partial drawing that satisfies the original spatial
+rules and uses only atoms in `A`. Call it **maximal** if no satisfying drawing
+on the same datum can add boxes while keeping every existing box unchanged
+(`MaximalOn`). This definition makes no mention of hiding.
+
+For a program consisting of `always` rules, `atom_coverage` proves that in every
+maximal drawing, **each atom of the datum has a positive-sized box if and only
+if no hide rule selects it**. The sixth fork therefore gets its own box even
+when no rule mentions it. Well-formedness makes the boxes of distinct atoms
+distinct and nonoverlapping.
+
+The separate denotation `D A P` requires a well-formed drawing satisfying `P`
+whose domain is exactly `A \ H P`. Here `H P` is the union of the selectors of
+`always hideatom` rules. Two results connect this definition to the original
+semantics for programs consisting of `always` rules.
+
+- `complete_coverage` extends **any** satisfying partial drawing on the datum
+  to one in `D A P`, preserving all existing boxes. If a solution on the datum
+  exists, requiring coverage cannot make the program unsatisfiable.
+- `coverage_iff_maximal` proves that `D A P` consists of exactly the maximal
+  solutions. If a maximal solution omitted an unhidden atom, completing it
+  would give a strict extension. Conversely, adding a box to a covered solution
+  would either go outside the datum or violate a hide rule.
+
+### What if a hide selector is too broad?
+
+For any program, including ones with `never` rules, `omitted_iff_hidden` gives
+an exact explanation for each missing datum atom in a covered drawing. Some
+`always hideatom` rule selected it. Conversely, every such match is absent.
+For any covered drawings before and after adding `hideatom S`, `hide_effect` gives
+
+```text
+dom(after) = dom(before) ∖ S
+```
+
+This holds even when `S` overlaps earlier hide selectors. It describes which
+atoms the evaluated selector removes. It cannot tell which atoms the author
+intended to remove. The comparison requires both drawings to exist. For example,
+requiring a size for an atom and hiding it leaves no solution (`size_hide_conflict`).
+
+Every finite datum has a default drawing (`D_empty_nonempty`), and every default
+drawing includes all and only its atoms (`D_empty`). With a single hide rule,
+`D_hide` gives exactly the default drawings of the remaining datum. Hiding the
+only atom leaves just the blank drawing (`hide_singleton`), so ordinary inclusion
+in the default denotation fails (`hide_breaks_inclusion`).
 
 ### Refinement with hiding
 
@@ -89,17 +126,13 @@ belong to `A`. The witness preserves the exact box at every surviving atom, incl
 its coordinates and dimensions. This existence result makes no prediction about
 two independent runs of a renderer.
 
-Start with a drawing of the larger program `Q`. To obtain a witness for `P`,
-keep every box and restore only the atoms hidden by the added rules. Choose
-an upper bound on the existing right edges. Cap each group boundary at this
+Every drawing of `Q` satisfies all the rules of `P`. Apply `complete_coverage`
+to that partial solution of `P` to restore the atoms hidden by the added rules.
+Choose an upper bound on the existing right edges. Cap each group boundary at this
 bound and place the restored atoms farther right in disjoint unit boxes.
 This preserves group membership for unary groups and for each binary key,
 even when the key itself has no box. Both cyclic directions keep the same
 rotation on every eligible maximal path.
-
-Here group membership uses `contains` from [Main.lean](Main.lean). It tests
-whether the boundary contains the entire box. The proof makes no claim about
-partial intersections with nonmembers, edge rendering, or visibility flags.
 
 When `P ⊆ Q` and the visible sets agree, `D_subset_of_same_visibility` gives
 `D A Q ⊆ D A P` for arbitrary qualifiers. Equality of `H P` and `H Q` suffices
@@ -110,6 +143,19 @@ The positivity hypothesis cannot be dropped in general. In
 `never group₁ {a}`. The visible box always fits its own boundary, so `D {a} P`
 is empty. Adding `always hideatom {a}` admits the blank drawing, which has no
 extension satisfying the smaller program.
+
+### Scope
+
+These theorems concern atom boxes in successful spatial realizations. They
+assume the atom is already present in the supplied datum. They do not cover
+host extraction, projection, fields, arrows, or perceptual salience. Positive
+rational dimensions exclude zero area but give no minimum size in pixels.
+Renderer flags such as `hideDisconnected` and `hideDisconnectedBuiltIns` can
+remove atoms independently of `hideAtom` and are outside this model.
+
+Group membership in [Main.lean](Main.lean) uses full box containment. A
+nonmember may partially intersect the group boundary. A semantics requiring
+disjointness from every nonmember needs a separate argument.
 
 ### Relation to the original semantics
 
@@ -163,9 +209,15 @@ open Spytial
 #check refinement
 #check antimonotonicity
 #check unsat_iff_empty
+#check atom_coverage
+#check complete_coverage
+#check coverage_iff_maximal
+#check omitted_iff_hidden
+#check hide_effect
 #check covered_refinement
 #check D_subset_of_same_visibility
 #check never_group_counterexample
+#print axioms atom_coverage
 #print axioms covered_refinement
 ```
 
