@@ -319,28 +319,46 @@ theorem counterfactual_violates_each_iis {P I : Finset (Finset Rel)} {R : Realiz
   obtain ⟨u, hu, omitted⟩ := branch_maximum_hits_iis maximum iis
   exact ⟨u, hu, fun h => omitted ((retained_iff_holds maximum realizes (iis.1 hu)).2 h)⟩
 
-/-- The three-box row from the paper. If the group selects the two ends and
-    excludes the middle, its exact-containment requirement fails. Horizontal
-    alignment and equal box heights put the middle box within the vertical span. -/
+/-- An outsider between two members cannot even graze the vertical span of
+the left member. This includes a box protruding through the top or bottom
+of the smallest enclosing rectangle. The argument works for either group form. -/
+theorem middle_violates_group_separation {R : Realization} {M : Set Atom}
+    {a b c : Atom} {l m r : Box}
+    (ha : a ∈ M) (hb : b ∉ M) (hc : c ∈ M)
+    (la : R a = some l) (mb : R b = some m) (rc : R c = some r)
+    (lm : leftOf l m) (mr : leftOf m r)
+    (top : m.y_tl ≤ l.y_tl + l.height) (bottom : l.y_tl ≤ m.y_tl + m.height)
+    (g : GroupBoundary) : ¬ groupFits R M g := by
+  intro fits
+  have hac : a ≠ c := by
+    rintro rfl
+    have he := Option.some.inj (la.symm.trans rc)
+    subst r
+    unfold leftOf at lm mr
+    linarith [l.width_pos, m.width_pos]
+  obtain ⟨_, hl, hleft⟩ := fits.1 a ha
+  obtain ⟨_, hr, hright⟩ := fits.1 c hc
+  rw [la] at hl
+  rw [rc] at hr
+  cases hl
+  cases hr
+  rcases hleft with ⟨lx, ly, _, lbottom⟩
+  rcases hright with ⟨_, _, rright, _⟩
+  unfold leftOf at lm mr
+  rcases fits.2 ⟨a, ha, c, hc, hac⟩ b hb m mb with left | right | above | below <;>
+    linarith [l.width_pos, m.width_pos, r.width_pos]
+
+/-- The aligned three-box row from the paper is one instance of the separation result. -/
 theorem row_middle_violates_exact_group {R : Realization} {S : Selector₁}
     {a b c : Atom} {l m r : Box}
     (ha : a ∈ S) (hb : b ∉ S) (hc : c ∈ S)
     (la : R a = some l) (mb : R b = some m) (rc : R c = some r)
     (lm : leftOf l m) (mr : leftOf m r) (row : aligned_h l m)
     (height : m.height ≤ l.height) : ¬ sat_group₁_core R S := by
-  rintro ⟨g, exactMembers⟩
-  obtain ⟨lb, hl, containsL⟩ := (exactMembers a).2 ha
-  obtain ⟨rb, hr, containsR⟩ := (exactMembers c).2 hc
-  rw [la] at hl
-  rw [rc] at hr
-  cases hl
-  cases hr
-  apply hb ((exactMembers b).1 ⟨m, mb, ?_⟩)
-  rcases containsL with ⟨lx, ly, _, lbottom⟩
-  rcases containsR with ⟨_, _, rright, _⟩
-  unfold leftOf at lm mr
+  rintro ⟨g, fits⟩
   unfold aligned_h at row
-  exact ⟨by linarith [l.width_pos], by linarith, by linarith [r.width_pos], by linarith⟩
+  exact middle_violates_group_separation (M := ↑S) ha hb hc la mb rc lm mr
+    (by linarith [m.height_pos]) (by linarith [m.height_pos]) g fits
 
 
 --------------------------------------------------------------------------------
