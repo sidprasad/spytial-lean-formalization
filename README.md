@@ -20,7 +20,7 @@ lake build
 
 **Verify the mechanization:**
 ```bash
-# Check all proofs
+# Check the semantics, atom coverage, and counterfactuals
 lake build
 
 # Interactive exploration (VS Code with Lean 4 extension recommended)
@@ -29,7 +29,8 @@ code Main.lean
 
 ## What's Mechanized
 
-This Lean file (`Main.lean`) formalizes:
+The three default modules cover spatial semantics, atom coverage, and
+counterfactual diagrams. [Main.lean](Main.lean) defines the spatial semantics.
 
 1. **Core definitions**:
    - Atoms, Boxes, Realizations
@@ -157,11 +158,6 @@ For example, place two members at `[0,1] × [0,2]` and `[4,5] × [0,2]`.
 The nonmember `[2,3] × [1,3]` misses both members but crosses the bottom of
 every tight enclosing rectangle. Enlarging the rectangle cannot separate it.
 `middle_violates_group_separation` proves the obstruction for both group forms.
-
-In [AbstractSolver.lean](AbstractSolver.lean), the member inequalities are
-conjunctive. Each displayed outsider adds a choice of four strict inequalities.
-`group_outside_iff` proves that this choice is equivalent to `outside`.
-Run `lake build AbstractSolver` to check the solver proofs.
 
 ### Relation to the original semantics
 
