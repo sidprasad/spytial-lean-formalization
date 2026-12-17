@@ -1,14 +1,5 @@
 # Spytial’s spatial semantics in Lean 4
 
-Specifying *where* two boxes appear relative to one another should have
-no bearing on *whether* a third appears in the diagram. In Spytial, this
-follows from [atom preservation](#atom-preservation).
-
-[Spatial semantics](#spatial-semantics) · [Theorems](#theorems) ·
-[Counterfactuals](#counterfactuals) · [Check the proofs](#check-the-proofs)
-
-## Spatial semantics
-
 Spytial maps runtime values to diagrams. For a fixed datum, let
 $\mathsf{Atom}$ be the finite set of atoms it contains. A
 [realization](Main.lean#L43) assigns boxes to some of these atoms.
@@ -44,7 +35,7 @@ satisfies $P$. The spatial denotation of $P$ consists of its maximal
 realizations.
 
 ```math
-[\![P]\!] := \operatorname{Max}_{\sqsubseteq}
+[\![P]\!] := \mathrm{Max}_{\sqsubseteq}
   \{\,R \in \mathcal{R}_{\mathsf{wf}} \mid R \models P\,\}
 ```
 
@@ -69,9 +60,9 @@ For every finite datum, the empty program denotes a nonempty set of
 realizations, each assigning a box to every atom.
 
 ```math
-[\![\varnothing]\!] =
-  \{\,R \in \mathcal{R}_{\mathsf{wf}} \mid \operatorname{dom} R = \mathsf{Atom}\,\}
-  \ne \varnothing
+[\![\emptyset]\!] =
+  \{\,R \in \mathcal{R}_{\mathsf{wf}} \mid \mathrm{dom}\,R = \mathsf{Atom}\,\}
+  \ne \emptyset
 ```
 
 ### [Atom Preservation](Spatial.lean#L29)
@@ -82,7 +73,7 @@ the programmer has left visible. This includes atoms that no rule mentions.
 
 ```math
 \forall R \in [\![P]\!].\quad
-\operatorname{dom} R = \mathsf{Atom} \setminus H(P)
+\mathrm{dom}\,R = \mathsf{Atom} \setminus H(P)
 ```
 
 The [proof](Coverage.lean#L325) extends any satisfying realization by
@@ -130,7 +121,7 @@ a specification $Q$ of their own. Their [composition](Main.lean#L298)
 $P \circ Q = P \cup Q$ [refines both](Spatial.lean#L46).
 
 ```math
-[\![P \circ Q]\!] = \operatorname{Max}_{\sqsubseteq}
+[\![P \circ Q]\!] = \mathrm{Max}_{\sqsubseteq}
   \{\,R \in \mathcal{R}_{\mathsf{wf}} \mid R \models P \land R \models Q\,\}
 ```
 
@@ -145,9 +136,9 @@ A program has an empty denotation precisely when no well-formed realization
 satisfies it. Adding constraints cannot resolve such a conflict.
 
 ```math
-[\![P]\!] = \varnothing
+[\![P]\!] = \emptyset
 \quad\iff\quad
-\nexists R \in \mathcal{R}_{\mathsf{wf}}.\; R \models P
+\neg\exists R \in \mathcal{R}_{\mathsf{wf}}.\; R \models P
 ```
 
 ## Counterfactuals
