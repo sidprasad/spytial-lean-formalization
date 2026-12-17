@@ -111,27 +111,61 @@ directly can lose valid results when the programs hide different atoms.
 
 ## Counterfactuals
 
-Suppose we ask that `b` lie both to the left of `a` and directly to its right.
-The two orders conflict. The horizontal alignment required by `directlyRight`
-can still hold. [`directlyRight_partial_keep`](Counterfactuals.lean#L642) shows
-how to keep that alignment together with the first ordering.
+Group `a` and `c` together. Place both `b` and `d` horizontally between them.
+Align `a` with `b` on the same row and `b` with `d` on the same row.
+Each outsider now conflicts with the group. The [four-requirement conflict
+for `b`](TwoOutsiders.lean#L135) and the [five-requirement conflict for
+`d`](TwoOutsiders.lean#L152) have just one requirement in common. Dropping
+the alignment of `a` with `b` is the [unique minimum repair](TwoOutsiders.lean#L177).
+The [counterfactual drawing](TwoOutsiders.lean#L193) puts both outsiders on
+one row above the group and satisfies seven of the eight requirements.
 
-[Counterfactuals.lean](Counterfactuals.lean) fixes the solver branch used to
-report a conflict. A counterfactual satisfies a **maximum-cardinality feasible
-subset** of the requirements on that branch. A single source constraint can
-contribute several requirements, as `directlyRight` does above.
+### Explanation and repair
 
-An **irreducible infeasible subsystem** (IIS) is an infeasible set of
-requirements that becomes feasible upon removing any one member. Every
-counterfactual [violates at least one requirement from each IIS](Counterfactuals.lean#L313)
-and [retains every requirement that belongs to no IIS](Counterfactuals.lean#L139).
+Fix the datum `A` and the background constraints `B`, including size and
+visibility. A subset of positional requirements is [feasible](GlobalCounterfactuals.lean#L58)
+if some drawing in `D A B` satisfies them together. Each feasibility test
+can choose new sides for outsiders and new rotations for cyclic fragments.
 
-For orientation, alignment, and cyclic order, [translation into spatial
-relations preserves the program’s denotation](Counterfactuals.lean#L533).
-Searching in order of increasing deletion budget yields a [maximum-cardinality
-feasible subset at the first successful budget](Counterfactuals.lean#L205).
-This assumes that subsets of feasible sets are feasible and that the conflict
-extractor returns an infeasible subset whenever its input is infeasible.
+- **Explanation.** [QuickXplain](QuickXplain.lean#L104) returns one irreducible
+  infeasible subsystem (IIS). Removing any one requirement from it makes it
+  feasible.
+- **Repair.** The deletions [must hit every IIS](QuickXplain.lean#L120).
+  The first successful deletion budget yields a [maximum-cardinality feasible
+  subset](QuickXplain.lean#L221). Its complement is a minimum repair.
+- **Counterfactual.** The drawing [violates at least one requirement from each
+  IIS](GlobalCounterfactuals.lean#L129) and [preserves every requirement that
+  belongs to no IIS](GlobalCounterfactuals.lean#L137).
+
+[The recovery theorem](GlobalCounterfactuals.lean#L162) assumes a feasible
+background, an infeasible input and a correct, conclusive feasibility test.
+It proves the search result for any tie-breaking order. It does not verify
+the TypeScript solver. [Counterfactuals.lean](Counterfactuals.lean) also
+covers the special case of a fixed conjunction of relations.
+
+### Which requirements count?
+
+[Translation preserves the denotation](GlobalCounterfactuals.lean#L412) for
+orientation, alignment, cyclic order and unary or keyed groups with visible
+members. A single rule can contribute several requirements. For example,
+[`directlyRight`](Counterfactuals.lean#L642) contributes order and alignment.
+
+A cyclic fragment contributes one comparison per unordered pair per axis.
+All retained comparisons for that fragment share one rotation. Changing its
+starting atom [preserves the possible drawings](CyclicRotation.lean#L81)
+and [produces the same set of requirements](GlobalCounterfactuals.lean#L212).
+
+A group of two or more members contributes one exclusion per displayed
+outsider. Each side of the [tightest bounding box](GroupBounds.lean#L48)
+touches a member box. Tightening every group at once preserves [satisfaction
+of the source rule](GroupBounds.lean#L77) and [feasibility of every subset
+of requirements](GlobalCounterfactuals.lean#L109).
+
+For groups with disjoint member sets, Spytial Core can require separation
+of the two rectangles. This [implies the individual exclusions](GlobalCounterfactuals.lean#L253).
+The converse can fail. Two groups arranged like the horizontal and vertical
+arms of a cross can have tight rectangles that intersect in empty space,
+with all four member boxes outside the other group's rectangle.
 
 ## Check the proofs
 
@@ -143,7 +177,8 @@ lake exe cache get
 lake build
 ```
 
-The default build checks `Main`, `Coverage`, `Spatial`, and `Counterfactuals`.
+The default build checks the spatial semantics, counterfactuals and the
+two-outsider example.
 [CyclicConjecture.lean](CyclicConjecture.lean) contains an open conjecture
 about requiring both cyclic orders on the same selector. It is separate
 from the default build.
@@ -152,8 +187,7 @@ To inspect the statements and the axioms used by a proof, save this as
 `Check.lean` in the repository root and run `lake lean Check.lean`.
 
 ```lean
-import Spatial
-import Counterfactuals
+import TwoOutsiders
 open Spytial
 
 #check Spatial.default_diagram
@@ -166,4 +200,8 @@ open Spytial
 #check D_insert_hide
 #print axioms D_insert_hide
 #check Counterfactual.directlyRight_partial_keep
+#check group_iff_tight
+#check Counterfactual.Global.cycleRequirements_rotate
+#check Counterfactual.Global.recovery
+#print axioms Counterfactual.Global.TwoOutsiders.unique_repair
 ```

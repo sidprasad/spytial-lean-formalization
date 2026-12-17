@@ -1,13 +1,13 @@
 /-
-# Counterfactual diagrams
+# Foundations for counterfactual diagrams
 
-The counterfactual and its reported IIS use the same branch. A branch is a finite set
-of diagram-element requirements. A well-formed drawing is a counterfactual
-when it realizes a feasible subset of maximum cardinality on that branch (`IsCounterfactual`).
-Every such drawing violates at least one requirement from each IIS on the branch.
+Section 1 treats any downward-closed feasibility predicate. QuickXplain.lean proves the
+conflict extractor correct. GlobalCounterfactuals.lean applies the search to positional
+requirements with existentially chosen group boundaries and shared cyclic rotations.
+See Global.IsCounterfactual for the resulting diagrams.
 
-A requirement can contain several primitive relations. A selected group side counts once.
-For a cyclic rule, the pairwise relations of the selected rotation can be retained individually.
+Section 2 also records the special case of a fixed conjunction of primitive relations
+(BranchFeasible). It describes a single branch after all decisions have been made.
 
 `translate?` translates orientation, alignment, and cyclic constraints into diagram-element
 relations. `denotes_eq_translated` proves that translation preserves the program's denotation.
