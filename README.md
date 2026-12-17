@@ -5,7 +5,27 @@ repository formalizes Spytial’s spatial constraints and proves which atoms
 must appear, what adding a constraint preserves, and what can be retained
 when constraints conflict.
 
-[Atom coverage](#atom-coverage) · [Refinement](#refinement) · [Counterfactuals](#counterfactuals) · [Check the proofs](#check-the-proofs)
+[Spatial semantics](#spatial-semantics) · [Atom preservation](#atom-preservation) · [Refinement](#refinement) · [Counterfactuals](#counterfactuals) · [Check the proofs](#check-the-proofs)
+
+## Spatial semantics
+
+[Spatial.lean](Spatial.lean) collects the six results in Chapter 4 under
+`Spytial.Spatial`. For the finite datum `A`, the chapter's `⟦P⟧` is `D A P`
+in Lean. This set contains precisely the maximal well-formed realizations
+of `P` on `A`.
+
+| Chapter 4 | Lean declaration |
+| --- | --- |
+| Default Diagram | [`Spatial.default_diagram`](Spatial.lean#L24) |
+| Atom Preservation | [`Spatial.atom_preservation`](Spatial.lean#L29) |
+| Refinement | [`Spatial.refinement`](Spatial.lean#L34) |
+| Antimonotonicity | [`Spatial.antimonotonicity`](Spatial.lean#L41) |
+| Composition | [`Spatial.composition`](Spatial.lean#L52) |
+| Unsatisfiability | [`Spatial.unsatisfiability`](Spatial.lean#L63) |
+
+Import `Spatial` and open `Spytial` to use these names.
+The earlier `Spytial.refinement` and `Spytial.antimonotonicity` in
+[Main.lean](Main.lean) concern satisfaction before taking maximal elements.
 
 ## A two-atom example
 
@@ -32,7 +52,8 @@ atoms to boxes. In Lean, `R : Atom → Option Box`. Each box has rational
 coordinates and positive width and height. In a well-formed realization,
 distinct atoms with boxes have distinct, nonoverlapping boxes.
 
-A program `P` is a finite set of constraints. `⟦P⟧` contains the well-formed
+A program `P` is a finite set of constraints. In `Main.lean`, `denotes P`
+(written `⟦P⟧` in that file) contains the well-formed
 realizations that satisfy every constraint in `P`. Size, hiding, alignment,
 orientation, grouping, and cyclic order all constrain the same `R`.
 
@@ -40,14 +61,14 @@ orientation, grouping, and cyclic order all constrain the same `R`.
 value, including atoms that no selector mentions. Selectors are evaluated
 on that value. Hiding an atom leaves the results of all selectors unchanged.
 
-- [`denotesOn A P`](Coverage.lean#L21) contains the realizations in `⟦P⟧`
+- [`denotesOn A P`](Coverage.lean#L21) contains the realizations in `denotes P`
   whose domains are subsets of `A`.
 - [`D A P`](Coverage.lean#L47) contains the **maximal** elements of
   `denotesOn A P`. A realization is maximal if it satisfies `P` on `A` and
   there is no way to add boxes for more atoms in `A` while satisfying `P`
   and keeping every existing box fixed in both position and size.
 
-### Atom coverage
+### Atom preservation
 
 **In every maximal realization, an atom of the value has a box if and only
 if no `hideAtom` constraint selects it** ([`atom_coverage`](Coverage.lean#L371)).
@@ -66,17 +87,12 @@ The guarantee concerns the atoms supplied by the host language.
 
 ### Refinement
 
-If we add a constraint to `P`, we keep [exactly those realizations of
-`P` that satisfy the new constraint](Coverage.lean#L24). This holds even
-for `hideAtom`. Combining two programs by union gives [the intersection
-of their denotations](Coverage.lean#L33) on `A`.
+Write `X ⊑ Y` when each realization in `X` extends to one in `Y`.
+Adding one constraint refines a program. Antimonotonicity lifts this
+property to whole programs. If `P ⊆ Q`, then `D A Q ⊑ D A P`.
+The two-atom example shows why ordinary inclusion can fail when hiding
+an atom changes which realizations are maximal.
 
-For maximal realizations, the two-atom example shows why inclusion can fail.
-The realization with just `a` became maximal only after we hid `b`.
-
-- **In general.** If `P ⊆ Q`, every maximal realization of `Q`
-  is a [restriction of some maximal realization of `P`](Coverage.lean#L386).
-  Every box that remains has the same position and dimensions in both.
 - **Keeping the same atoms visible.** The [maximal realizations after adding
   a constraint](Coverage.lean#L403) are exactly the earlier maximal realizations
   that satisfy it. This applies to every [size constraint](Coverage.lean#L409).
@@ -84,6 +100,14 @@ The realization with just `a` became maximal only after we hid `b`.
   removing the boxes for `S` from *any* earlier maximal realization gives
   a maximal realization of the extended program. [Every such realization
   arises this way](Coverage.lean#L424).
+
+### Composition
+
+A programmer can combine a library's constraints with their own and rely
+on both sets of constraints. The [composition refines both inputs](Spatial.lean#L46).
+We first [intersect the satisfying realizations](Coverage.lean#L33), then
+take maximal elements. Intersecting the two sets of maximal realizations
+directly can lose valid results when the programs hide different atoms.
 
 ## Counterfactuals
 
@@ -119,7 +143,7 @@ lake exe cache get
 lake build
 ```
 
-The default build checks `Main`, `Coverage`, and `Counterfactuals`.
+The default build checks `Main`, `Coverage`, `Spatial`, and `Counterfactuals`.
 [CyclicConjecture.lean](CyclicConjecture.lean) contains an open conjecture
 about requiring both cyclic orders on the same selector. It is separate
 from the default build.
@@ -128,13 +152,17 @@ To inspect the statements and the axioms used by a proof, save this as
 `Check.lean` in the repository root and run `lake lean Check.lean`.
 
 ```lean
-import Coverage
+import Spatial
 import Counterfactuals
 open Spytial
 
-#check size_then_hide
-#check atom_coverage
-#check covered_refinement
+#check Spatial.default_diagram
+#check Spatial.atom_preservation
+#check Spatial.refinement
+#check Spatial.antimonotonicity
+#check Spatial.compose_refines_both
+#check Spatial.composition
+#check Spatial.unsatisfiability
 #check D_insert_hide
 #print axioms D_insert_hide
 #check Counterfactual.directlyRight_partial_keep
