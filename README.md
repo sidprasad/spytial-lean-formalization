@@ -55,96 +55,79 @@ counterfactual diagrams. [Main.lean](Main.lean) defines the spatial semantics.
    - **Antimonotonicity**: Larger programs have smaller denotations (`P ⊆ Q ⟹ ⟦Q⟧ ⊆ ⟦P⟧`)
    - **Unsatisfiability**: A program is unsat iff its denotation is empty
 
-## Atom coverage on a fixed datum
+## Satisfying realizations and printable diagrams
 
-Suppose five philosophers share five forks, but the datum contains a sixth
-fork that no philosopher uses. A layout rule that follows the philosophers'
-references will never mention that fork. Must the drawing include it?
+[Main.lean](Main.lean) defines `denotes P` (also written `⟦P⟧`) without fixing a
+datum. It contains all well-formed partial maps `R : Atom → Option Box` satisfying
+every rule in `P`. Every box has positive dimensions. A size rule requires a
+box of the specified dimensions at each selected atom. A `hideatom` rule
+requires `none` at each selected atom. Both test the same map, so selecting
+one atom for both rules makes the program unsatisfiable (`size_hide_conflict`).
 
-The original `denotes` in [Main.lean](Main.lean) allows the blank drawing for
-the empty program. [Coverage.lean](Coverage.lean) fixes
-a finite atom set `A` supplied by the datum, independently of the atoms mentioned
-in the program. Selectors have already been evaluated on this datum.
+[Coverage.lean](Coverage.lean) fixes a finite datum `A`. Selectors have already
+been evaluated on the original datum and stay fixed as rules are added.
 
-### Coverage theorem
+- **Satisfying realizations** (`denotesOn A P`) are the elements of `denotes P`
+  with no boxes outside `A`. They may omit atoms. Adding any rule filters
+  this set exactly (`denotesOn_insert`). Program inclusion reverses set
+  inclusion (`denotesOn_antimono`), and composition is intersection
+  (`denotesOn_compose`).
+- **Printable diagrams** (`D A P`) are the maximal elements of `denotesOn A P`.
+  A diagram is maximal if no satisfying extension on `A` can add a box while
+  preserving every existing box exactly (`MaximalOn`).
 
-Consider a well-formed partial drawing that satisfies the original spatial
-rules and uses only atoms in `A`. Call it **maximal** if no satisfying drawing
-on the same datum can add boxes while keeping every existing box unchanged
-(`MaximalOn`). This definition makes no mention of hiding.
+The table lists the possible domains for `A = {a, b}` with distinct atoms.
 
-`atom_coverage` proves that in every maximal drawing, **each atom of the
-datum has a positive-sized box if and only if no hide rule selects it**.
-The sixth fork therefore gets its own box even when no rule mentions it.
-Well-formedness makes the boxes of distinct atoms distinct and nonoverlapping.
+| Rules so far | Satisfying domains | Printable domains |
+| --- | --- | --- |
+| Empty program | `∅`, `{a}`, `{b}`, `{a, b}` | `{a, b}` |
+| Add size 2 × 1 for `a` | `{a}`, `{a, b}` | `{a, b}` |
+| Also hide `b` | `{a}` | `{a}` |
 
-The separate denotation `D A P` requires a well-formed drawing satisfying `P`
-whose domain is exactly `A \ H P`. Here `H P` is the union of the selectors of
-`hideatom` rules. Two results connect this definition to the original semantics.
+`size_then_hide` exhibits a one-box solution to the size rule that becomes
+printable once `b` is hidden. It keeps exactly the same box for `a`.
 
-- `complete_coverage` extends **any** satisfying partial drawing on the datum
-  to one in `D A P`, preserving all existing boxes. If a solution on the datum
-  exists, requiring coverage cannot make the program unsatisfiable.
-- `coverage_iff_maximal` proves that `D A P` consists of exactly the maximal
-  solutions. If a maximal solution omitted an unhidden atom, completing it
-  would give a strict extension. Conversely, adding a box to a covered solution
-  would either go outside the datum or violate a hide rule.
+### Why maximality gives coverage
 
-### What if a hide selector is too broad?
+`complete_coverage` extends any satisfying realization on the datum to a
+printable diagram without moving or resizing any existing box. The proof
+places missing unhidden atoms in disjoint unit boxes to the right of all old
+boxes. It caps group boundaries at an upper bound on the old right edges, keeping members
+inside and new boxes outside. Consequently `D A P` is empty exactly when
+`denotesOn A P` is empty (`D_eq_empty_iff`).
 
-`omitted_iff_hidden` explains each missing datum atom in a covered drawing.
-An atom is absent exactly when a `hideatom` rule selects it.
-For any covered drawings before and after adding `hideatom S`, `hide_effect` gives
+`coverage_iff_maximal` proves that the printable diagrams are exactly the
+models with domain `A \ H P`, where `H P` is the union of all hide selectors.
+Each datum atom has a positive-sized box precisely when no hide rule selects
+it (`atom_coverage`). Even atoms mentioned by no rule appear.
 
-```text
-dom(after) = dom(before) ∖ S
-```
+### Refinement
 
-This holds even when `S` overlaps earlier hide selectors. It describes which
-atoms the evaluated selector removes. It cannot tell which atoms the author
-intended to remove. The comparison requires both drawings to exist. For example,
-requiring a size for an atom and hiding it leaves no solution (`size_hide_conflict`).
+If `P ⊆ Q`, every printable diagram of `Q` is a restriction of some printable
+diagram of `P` (`covered_refinement`). Surviving boxes keep their coordinates
+and dimensions. This relates sets of diagrams and makes no prediction about
+two independent renderer runs.
 
-Every finite datum has a default drawing (`D_empty_nonempty`), and every default
-drawing includes all and only its atoms (`D_empty`). With a single hide rule,
-`D_hide` gives exactly the default drawings of the remaining datum. Hiding the
-only atom leaves just the blank drawing (`hide_singleton`), so ordinary inclusion
-in the default denotation fails (`hide_breaks_inclusion`).
+- If the visible atoms agree, `D A Q ⊆ D A P` (`D_subset_of_same_visibility`).
+  Adding one rule with unchanged visibility filters the printable diagrams
+  exactly (`D_insert_of_same_visibility`). Size always has this property
+  (`D_insert_size`).
+- When adding `hideatom S` leaves a satisfying realization on `A`,
+  `D_insert_hide` proves the following equality. The right side takes the
+  image of the old printable diagrams under restriction away from `S`.
 
-### Refinement with hiding
+  ```lean
+  D A (insert (.hideatom S) P) = restrictAway S '' D A P
+  ```
 
-For a fixed datum, `covered_refinement` proves
-
-```lean
-P ⊆ Q → ∀ R' ∈ D A Q, ∃ R ∈ D A P, Restricts R' R
-```
-
-The proof needs no assumption that all selector atoms belong to `A`.
-The witness preserves the exact box at every surviving atom, including its
-coordinates and dimensions. This existence result makes no prediction about
-two independent runs of a renderer.
-
-Every drawing of `Q` satisfies all the rules of `P`. Apply `complete_coverage`
-to that partial solution of `P` to restore the atoms hidden by the added rules.
-Choose an upper bound on the existing right edges. Cap each group boundary at this
-bound and place the restored atoms farther right in disjoint unit boxes.
-The cap keeps all members inside. An old outsider stays strictly separated,
-and every restored box lies strictly to the right of the cap. This works
-independently for each binary key, even when the key itself has no box.
-Both cyclic directions keep the same rotation on every eligible maximal path.
-
-When `P ⊆ Q` and the visible sets agree, `D_subset_of_same_visibility` gives
-`D A Q ⊆ D A P`. Equality of `H P` and `H Q` suffices
-(`D_subset_of_same_hidden`).
-
-### Scope
-
-These theorems concern atom boxes in successful spatial realizations. They
-assume the atom is already present in the supplied datum. They do not cover
-host extraction, projection, fields, arrows, or perceptual salience. Positive
-rational dimensions exclude zero area but give no minimum size in pixels.
-The spatial language modeled here has one operation for hiding atoms,
-`hideatom`. Renderer-specific filtering is outside this language.
+For the image law, a solution of the extended program witnesses that the
+selected atoms can be absent. By `modelsP_restrict`, any old solution can
+drop those atoms. Every required group member still has its box, a binary
+group key need not have a box, and deleting outsiders preserves separation.
+For either cyclic direction, the paths and pairs depend only on the selector
+and direction, so each old solution can keep its own witnessing rotation.
+Ordinary inclusion can fail when visibility changes. Hiding the only datum
+atom leaves just the blank diagram (`hide_singleton`, `hide_breaks_inclusion`).
 
 ### Group boundaries
 
@@ -159,18 +142,9 @@ The nonmember `[2,3] × [1,3]` misses both members but crosses the bottom of
 every tight enclosing rectangle. Enlarging the rectangle cannot separate it.
 `middle_violates_group_separation` proves the obstruction for both group forms.
 
-### Relation to the original semantics
-
-The original `denotes_empty`, `refinement`, `antimonotonicity`, `compose_eq_inter`,
-and `unsat_iff_empty` concern `⟦P⟧` in Main. Every covered drawing belongs to
-`⟦P⟧` (`D_subset_denotes`). Thus an empty original denotation implies an empty
-covered one. The covered emptiness test `D_unsat_iff` quantifies over well-formed
-drawings with the required domain. The one-atom hiding example also rules out a
-general intersection law for covered denotations. For example, let `P` be
-empty and let `Q` hide the only atom in `A`. The intersection of their covered
-denotations is empty, while `D A (P ∪ Q)` contains the blank drawing.
-
-Run `lake build Coverage` to check this module or `lake build` for all default targets.
+These results concern boxes for atoms already in the supplied datum.
+They do not cover host extraction, projection, arrows, or perceptual salience.
+Positive rational dimensions give no minimum size in pixels.
 
 ## Counterfactuals
 
@@ -205,24 +179,26 @@ this violates the source-level group requirement.
 ## Theorems You Can Check
 
 After `lake build`, save this example as `Check.lean` in the project root and
-run `lake env lean Check.lean`. Importing `Coverage` also imports `Main`.
+run `lake lean Check.lean`. Importing `Coverage` also imports `Main`.
 
 ```lean
 import Coverage
 open Spytial
 
-#check refinement
-#check antimonotonicity
-#check unsat_iff_empty
+#check denotesOn_insert
+#check denotesOn_antimono
+#check denotesOn_compose
+#check coverage_iff_maximal
 #check atom_coverage
 #check complete_coverage
-#check coverage_iff_maximal
-#check omitted_iff_hidden
-#check hide_effect
+#check D_eq_empty_iff
 #check covered_refinement
-#check D_subset_of_same_visibility
-#print axioms atom_coverage
-#print axioms covered_refinement
+#check D_insert_of_same_visibility
+#check D_insert_size
+#check D_insert_hide
+#check size_then_hide
+#print axioms modelsP_restrict
+#print axioms D_insert_hide
 ```
 
 ## Dependencies
