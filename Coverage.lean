@@ -1,0 +1,357 @@
+import Main
+
+/-!
+# Atom coverage on a fixed datum
+
+The datum supplies a finite set of atoms independently of all selectors. The covered
+denotation adds an exact domain condition to the satisfaction semantics in Main.
+When a larger program hides more atoms, refinement preserves each surviving box.
+-/
+
+namespace Spytial
+
+/-- Only positive hiding rules suppress default visibility. -/
+def hiddenBy : QualifiedConstraint → Finset Atom
+  | ⟨.hideatom S, .always⟩ => S
+  | _ => ∅
+
+def H (P : Program) : Finset Atom := P.biUnion hiddenBy
+
+/-- A partial map with exactly the visible atoms as its domain. -/
+def Covers (A : Finset Atom) (P : Program) (R : Realization) : Prop :=
+  ∀ a, (∃ b, R a = some b) ↔ a ∈ A \ H P
+
+/-- The covered denotation uses the same well-formedness and satisfaction as Main. -/
+def D (A : Finset Atom) (P : Program) : Set Realization :=
+  {R | R ∈ WF ∧ modelsP R P ∧ Covers A P R}
+
+/-- Every box of R' occurs unchanged at the same atom in R. -/
+def Restricts (R' R : Realization) : Prop :=
+  ∀ a b, R' a = some b → R a = some b
+
+def Positive (P : Program) : Prop := ∀ q ∈ P, q.holds = .always
+
+variable {A : Finset Atom} {P Q : Program} {R R' : Realization} {a : Atom}
+
+lemma H_mono (h : P ⊆ Q) : H P ⊆ H Q :=
+  Finset.biUnion_subset_biUnion_of_subset_left hiddenBy h
+
+lemma H_subset_atoms (P : Program) : H P ⊆ atoms_of_program P := by
+  intro a ha
+  obtain ⟨⟨c, mode⟩, hc, hm⟩ := Finset.mem_biUnion.mp ha
+  refine Finset.mem_biUnion.mpr ⟨⟨c, mode⟩, hc, ?_⟩
+  cases mode <;> cases c <;> simp_all [hiddenBy, atoms_of_constraint]
+
+theorem covered_visible_iff (h : R ∈ D A P) (a : Atom) :
+    (∃ b, R a = some b) ↔ a ∈ A ∧ a ∉ H P :=
+  (h.2.2 a).trans Finset.mem_sdiff
+
+theorem covered_none_iff (h : R ∈ D A P) (a : Atom) :
+    R a = none ↔ a ∉ A ∨ a ∈ H P := by
+  rw [← not_iff_not]
+  change R a ≠ none ↔ _
+  rw [Option.ne_none_iff_exists', covered_visible_iff h]
+  simp
+
+/-- An isolated atom in the datum still gets a box. -/
+theorem unmentioned_visible (h : R ∈ D A P) (ha : a ∈ A) (hu : a ∉ atoms_of_program P) :
+    ∃ b, R a = some b :=
+  (covered_visible_iff h a).mpr ⟨ha, fun hm => hu (H_subset_atoms P hm)⟩
+
+theorem D_subset_denotes (A : Finset Atom) (P : Program) : D A P ⊆ denotes P :=
+  fun _ h => ⟨h.1, h.2.1⟩
+
+theorem D_unsat_iff (A : Finset Atom) (P : Program) :
+    D A P = ∅ ↔ ∀ R ∈ WF, Covers A P R → ¬ modelsP R P := by
+  rw [Set.eq_empty_iff_forall_notMem]
+  exact ⟨fun h R hw hc hs => h R ⟨hw, hs, hc⟩, fun h R hR => h R hR.1 hR.2.2 hR.2.1⟩
+
+theorem D_empty (A : Finset Atom) :
+    D A ∅ = {R | R ∈ WF ∧ ∀ a, (∃ b, R a = some b) ↔ a ∈ A} := by
+  ext R
+  simp [D, modelsP, Covers, H]
+
+/-- Ordinary inclusion with fixed visibility allows both qualifiers. -/
+theorem D_subset_of_same_visibility (h : P ⊆ Q) (he : A \ H P = A \ H Q) :
+    D A Q ⊆ D A P := by
+  intro R hR
+  refine ⟨hR.1, fun q hq => hR.2.1 q (h hq), fun a => ?_⟩
+  rw [he]
+  exact hR.2.2 a
+
+theorem D_subset_of_same_hidden (A : Finset Atom) (h : P ⊆ Q) (he : H P = H Q) :
+    D A Q ⊆ D A P :=
+  D_subset_of_same_visibility h (by rw [he])
+
+/-! ## Extending a finite drawing
+
+Bound all old right edges by one rational number. Place new unit boxes strictly to
+its right, with their spacing determined by atom identifiers. Cap each old group
+boundary at the same bound. This preserves its exact membership, even if the old
+boundary extended arbitrarily far to the right.
+-/
+
+section Extension
+
+variable {S : Finset Atom} {x : ℚ}
+
+private def BoundedRight (R : Realization) (x : ℚ) : Prop :=
+  ∀ a b, R a = some b → b.x_tl + b.width ≤ x
+
+private lemma exists_bound (hdom : ∀ a b, R a = some b → a ∈ S) :
+    ∃ x, BoundedRight R x := by
+  let edge (a : Atom) := match R a with
+    | some b => b.x_tl + b.width
+    | none => 0
+  obtain ⟨x, hx⟩ := (S.finite_toSet.image edge).bddAbove
+  refine ⟨x, fun a b hb => hx ?_⟩
+  exact ⟨a, hdom a b hb, by simp [edge, hb]⟩
+
+private def fresh (x : ℚ) (a : Atom) : Box :=
+  ⟨x + 1 + 2 * a.id, 0, 1, 1, by norm_num, by norm_num⟩
+
+private lemma fresh_right (x : ℚ) (a : Atom) : x < (fresh x a).x_tl := by
+  change x < x + 1 + 2 * (a.id : ℚ)
+  linarith [Nat.cast_nonneg (α := ℚ) a.id]
+
+private lemma fresh_leftOf {a b : Atom} (x : ℚ) (h : a.id < b.id) :
+    leftOf (fresh x a) (fresh x b) := by
+  have hd : (a.id : ℚ) + 1 ≤ b.id := by exact_mod_cast h
+  simp only [leftOf, fresh]
+  linarith
+
+private def fill (R : Realization) (S : Finset Atom) (x : ℚ) : Realization :=
+  fun a => match R a with
+    | some b => some b
+    | none => if a ∈ S then some (fresh x a) else none
+
+private lemma fill_restricts (R : Realization) (S : Finset Atom) (x : ℚ) :
+    Restricts R (fill R S x) := by
+  intro a b hb
+  simp [fill, hb]
+
+private lemma fill_origin {b : Box} (hb : fill R S x a = some b) :
+    R a = some b ∨ b = fresh x a := by
+  cases h : R a with
+  | some c => left; simpa [fill, h] using hb
+  | none =>
+    right
+    by_cases ha : a ∈ S
+    · simpa [fill, h, ha] using hb.symm
+    · simp [fill, h, ha] at hb
+
+private lemma fill_domain (hdom : ∀ a b, R a = some b → a ∈ S) (x : ℚ) (a : Atom) :
+    (∃ b, fill R S x a = some b) ↔ a ∈ S := by
+  cases h : R a with
+  | some b => simp [fill, h, hdom a b h]
+  | none => by_cases ha : a ∈ S <;> simp [fill, h, ha]
+
+private lemma fill_WF (hw : R ∈ WF) (hx : BoundedRight R x) (S : Finset Atom) :
+    fill R S x ∈ WF := by
+  have sep : ∀ a c b d, a ≠ c → fill R S x a = some b → fill R S x c = some d →
+      ¬ overlap b d := by
+    intro a c b d hac hb hd ho
+    rcases fill_origin hb with hb | rfl <;> rcases fill_origin hd with hd | rfl
+    · exact hw.2.1 a c b d hac hb hd ho
+    · exact (not_lt_of_ge ((hx a b hb).trans (fresh_right x c).le)) ho.1.2
+    · exact (not_lt_of_ge ((hx c d hd).trans (fresh_right x a).le)) ho.1.1
+    · have hne : a.id ≠ c.id := fun he => hac (congrArg Atom.mk he)
+      rcases lt_or_gt_of_ne hne with h | h
+      · exact (not_lt_of_ge (fresh_leftOf x h).le) ho.1.2
+      · exact (not_lt_of_ge (fresh_leftOf x h).le) ho.1.1
+  refine ⟨fun _ b _ => ⟨b.width_pos, b.height_pos⟩, sep, ?_⟩
+  intro a c b hac hb hc
+  apply sep a c b b hac hb hc
+  simp [overlap, b.width_pos, b.height_pos]
+
+private def cap (x : ℚ) (g : GroupBoundary) : GroupBoundary :=
+  {g with x_br := min g.x_br x}
+
+private lemma fill_contains (hx : BoundedRight R x) (S : Finset Atom) (g : GroupBoundary)
+    (a : Atom) :
+    (∃ b, fill R S x a = some b ∧ contains (cap x g) b) ↔
+      ∃ b, R a = some b ∧ contains g b := by
+  constructor
+  · rintro ⟨b, hb, hl, ht, hr, hd⟩
+    obtain ⟨hg, hbnd⟩ := le_min_iff.mp hr
+    rcases fill_origin hb with ho | rfl
+    · exact ⟨b, ho, hl, ht, hg, hd⟩
+    · exact False.elim ((not_lt_of_ge hbnd)
+        ((fresh_right x a).trans (lt_add_of_pos_right _ (fresh x a).width_pos)))
+  · rintro ⟨b, hb, hl, ht, hr, hd⟩
+    exact ⟨b, fill_restricts R S x a b hb, hl, ht, le_min hr (hx a b hb), hd⟩
+
+end Extension
+
+/-! ## Preservation of positive constraints -/
+
+private lemma Restricts.preserves_lift₁ (hr : Restricts R' R) {S : Selector₁} {p : Box → Prop}
+    (h : lift₁ R' S p) : lift₁ R S p := by
+  intro a ha
+  obtain ⟨b, hb, hp⟩ := h ha
+  exact ⟨b, hr a b hb, hp⟩
+
+private lemma Restricts.preserves_lift₂ (hr : Restricts R' R) {X : Selector₂}
+    {p : Box → Box → Prop} (h : lift₂ R' X p) : lift₂ R X p := by
+  intro a c hac
+  obtain ⟨b, d, hb, hd, hp⟩ := h hac
+  exact ⟨b, d, hr a b hb, hr c d hd, hp⟩
+
+private lemma Restricts.preserves_pairs (hr : Restricts R' R) {L : List Atom} {k : ℕ}
+    (h : allPairs_ok R' L k) : allPairs_ok R L k := by
+  refine ⟨h.1, ?_⟩
+  intro i j hij hj
+  obtain ⟨⟨b, d, hb, hd, hh⟩, ⟨u, v, hu, hv, hvrel⟩⟩ := h.2 i j hij hj
+  exact ⟨⟨b, d, hr _ b hb, hr _ d hd, hh⟩, ⟨u, v, hr _ u hu, hr _ v hv, hvrel⟩⟩
+
+/-- Keep the witnessing rotation for each eligible maximal path, in either direction. -/
+private lemma Restricts.preserves_cyclic (hr : Restricts R' R) {X : Selector₂} {rot : Rotation}
+    (h : sat_cyclic R' X rot) : sat_cyclic R X rot := by
+  cases rot <;> simp only [sat_cyclic, sat_cyclic_cw, sat_cyclic_ccw] at h ⊢ <;>
+    intro L hL hn <;>
+    obtain ⟨k, hk, hp⟩ := h L hL hn <;>
+    exact ⟨k, hk, hr.preserves_pairs hp⟩
+
+private lemma fill_models {x : ℚ} (hx : BoundedRight R' x)
+    (hdom : ∀ a b, R' a = some b → a ∈ A \ H P) (hp : Positive P) (h : modelsP R' P) :
+    modelsP (fill R' (A \ H P) x) P := by
+  let S := A \ H P
+  have hr := fill_restricts R' S x
+  rintro ⟨c, mode⟩ hq
+  have hm : mode = .always := hp _ hq
+  subst mode
+  have hc : modelsC R' c := h _ hq
+  change modelsC (fill R' S x) c
+  cases c with
+  | orientation X d => cases d <;> exact hr.preserves_lift₂ hc
+  | align X d => cases d <;> exact hr.preserves_lift₂ hc
+  | size w t T => exact hr.preserves_lift₁ hc
+  | cyclic X rot => exact hr.preserves_cyclic hc
+  | group₁ T =>
+    obtain ⟨g, hg⟩ := hc
+    exact ⟨cap x g, fun a => (fill_contains hx S g a).trans (hg a)⟩
+  | group₂ X _ =>
+    obtain ⟨fam, hf⟩ := hc
+    exact ⟨fun k => cap x (fam k), fun k hk a =>
+      (fill_contains hx S (fam k) a).trans (hf k hk a)⟩
+  | hideatom T =>
+    intro a ha
+    have hh : a ∈ H P := Finset.mem_biUnion.mpr ⟨_, hq, ha⟩
+    by_contra hn
+    have hv := (fill_domain hdom x a).mp (Option.ne_none_iff_exists'.mp hn)
+    exact (Finset.mem_sdiff.mp hv).2 hh
+
+/-- Adding rules to a positive program preserves the surviving boxes of each covered
+drawing in some covered drawing of the smaller program. Added rules may have either
+qualifier. No well-scopedness assumption on selectors is needed. -/
+theorem covered_refinement (A : Finset Atom) (hp : Positive P) (h : P ⊆ Q) :
+    ∀ R' ∈ D A Q, ∃ R ∈ D A P, Restricts R' R := by
+  intro R' hR
+  have hdom : ∀ a b, R' a = some b → a ∈ A \ H P := by
+    intro a b hb
+    exact Finset.sdiff_subset_sdiff (Finset.Subset.refl A) (H_mono h) ((hR.2.2 a).mp ⟨b, hb⟩)
+  obtain ⟨x, hx⟩ := exists_bound hdom
+  have hs : modelsP R' P := fun q hq => hR.2.1 q (h hq)
+  exact ⟨fill R' (A \ H P) x,
+    ⟨fill_WF hR.1 hx _, fill_models hx hdom hp hs, fill_domain hdom x⟩,
+    fill_restricts R' _ x⟩
+
+/-! ## The empty program and visibility examples -/
+
+def blank : Realization := fun _ => none
+
+lemma blank_WF : blank ∈ WF := by simp [WF, well_formed, blank]
+
+/-- The empty program can draw every finite datum, including the empty datum. -/
+theorem D_empty_nonempty (A : Finset Atom) : (D A ∅).Nonempty := by
+  rw [D_empty]
+  have hx : BoundedRight blank 0 := by simp [BoundedRight, blank]
+  have hdom : ∀ a b, blank a = some b → a ∈ A := by simp [blank]
+  exact ⟨fill blank A 0, fill_WF blank_WF hx A, fill_domain hdom 0⟩
+
+theorem blank_not_default (h : A.Nonempty) : blank ∉ D A ∅ := by
+  obtain ⟨a, ha⟩ := h
+  intro hb
+  rw [D_empty] at hb
+  simpa [blank] using (hb.2 a).mpr ha
+
+/-- Adding one hide rule can break ordinary inclusion even on a singleton datum. -/
+theorem hide_singleton (a : Atom) :
+    D {a} {⟨.hideatom {a}, .always⟩} = {blank} := by
+  ext R
+  constructor
+  · intro hR
+    show R = blank
+    funext c
+    apply (covered_none_iff hR c).mpr
+    by_cases hc : c = a <;> simp [H, hiddenBy, hc]
+  · rintro (rfl : R = blank)
+    refine ⟨blank_WF, ?_, ?_⟩
+    · simp [modelsP, modelsC, sat_hide, blank]
+    · simp [Covers, H, hiddenBy, blank]
+
+theorem hide_breaks_inclusion (a : Atom) :
+    ¬ D {a} {⟨.hideatom {a}, .always⟩} ⊆ D {a} ∅ := by
+  rw [hide_singleton]
+  exact fun h => blank_not_default (Finset.singleton_nonempty a) (h (Set.mem_singleton blank))
+
+/-- Hiding one of two atoms leaves a box for the unmentioned one. -/
+theorem hide_one_of_two {a c : Atom} (hne : c ≠ a) :
+    ∃ R ∈ D {a, c} {⟨.hideatom {a}, .always⟩}, R a = none ∧ ∃ b, R c = some b := by
+  obtain ⟨R, hR⟩ := D_empty_nonempty {c}
+  have ha : R a = none := (covered_none_iff hR a).mpr (.inl (by simpa using hne.symm))
+  have hc := unmentioned_visible hR (Finset.mem_singleton_self c) (by simp [atoms_of_program])
+  refine ⟨R, ⟨hR.1, ?_, ?_⟩, ha, hc⟩
+  · simp [modelsP, modelsC, sat_hide, ha]
+  · intro d
+    rw [hR.2.2 d]
+    by_cases hd : d = a <;> simp [H, hiddenBy, hd, hne.symm]
+
+/-- A positive size requirement and a positive hide rule cannot share an atom. -/
+theorem size_hide_conflict {w t : PosRat} {S T : Selector₁}
+    (hs : ⟨.size w t S, .always⟩ ∈ P) (hh : ⟨.hideatom T, .always⟩ ∈ P)
+    (has : a ∈ S) (hat : a ∈ T) : D A P = ∅ := by
+  apply Set.eq_empty_of_forall_notMem
+  intro R hR
+  obtain ⟨b, hb, _⟩ := hR.2.1 _ hs has
+  exact (covered_visible_iff hR a |>.mp ⟨b, hb⟩).2 (Finset.mem_biUnion.mpr ⟨_, hh, hat⟩)
+
+/-- A negative group rule in the smaller program can defeat even restriction
+refinement. The sole visible atom fits its own boundary. Hiding it makes the
+positive group impossible, satisfying the negative rule. -/
+theorem never_group_counterexample (a : Atom) :
+    let P : Program := {⟨.group₁ {a}, .never⟩}
+    let Q := P ∪ {⟨.hideatom {a}, .always⟩}
+    P ⊆ Q ∧ D {a} P = ∅ ∧ blank ∈ D {a} Q ∧
+      ¬ (∀ R' ∈ D {a} Q, ∃ R ∈ D {a} P, Restricts R' R) := by
+  intro P Q
+  have hempty : D {a} P = ∅ := by
+    apply Set.eq_empty_of_forall_notMem
+    intro R hR
+    have hvis : ∀ c, (∃ b, R c = some b) ↔ c = a := by
+      simpa [Covers, P, H, hiddenBy] using hR.2.2
+    obtain ⟨b, hb⟩ := (hvis a).mpr rfl
+    have hn : ¬ sat_group₁_core R {a} :=
+      hR.2.1 ⟨.group₁ {a}, .never⟩ (Finset.mem_singleton_self _)
+    apply hn
+    refine ⟨⟨b.x_tl, b.y_tl, b.x_tl + b.width, b.y_tl + b.height⟩, ?_⟩
+    intro c
+    rw [Finset.mem_singleton]
+    constructor
+    · rintro ⟨d, hd, _⟩
+      exact (hvis c).mp ⟨d, hd⟩
+    · rintro rfl
+      exact ⟨b, hb, by simp [contains]⟩
+  have hblank : blank ∈ D {a} Q := by
+    have hg : ¬ sat_group₁_core blank {a} := by
+      rintro ⟨g, h⟩
+      simpa [blank] using (h a).mpr (Finset.mem_singleton_self _)
+    refine ⟨blank_WF, ?_, ?_⟩
+    · simp [Q, P, modelsP, modelsNegC, modelsC, hg, sat_hide, blank]
+    · simp [Q, P, Covers, H, hiddenBy, blank]
+  refine ⟨Finset.subset_union_left, hempty, hblank, ?_⟩
+  intro href
+  obtain ⟨R, hR, _⟩ := href blank hblank
+  simp [hempty] at hR
+
+end Spytial

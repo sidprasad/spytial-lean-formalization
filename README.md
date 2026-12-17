@@ -50,8 +50,74 @@ This Lean file (`Main.lean`) formalizes:
 
 4. **Meta-theorems** :
    - **Refinement**: Adding constraints shrinks denotation (`⟦P ∪ {C}⟧ ⊆ ⟦P⟧`)
-   - **Monotonicity**: Larger programs have smaller denotations (`P ⊆ Q ⟹ ⟦Q⟧ ⊆ ⟦P⟧`)
+   - **Antimonotonicity**: Larger programs have smaller denotations (`P ⊆ Q ⟹ ⟦Q⟧ ⊆ ⟦P⟧`)
    - **Unsatisfiability**: A program is unsat iff its denotation is empty
+
+## Atom coverage on a fixed datum
+
+[Coverage.lean](Coverage.lean) adds a separate denotation `D A P`. The datum
+supplies a finite set of atoms `A`, including isolated atoms. Selectors are
+already evaluated. The program footprint `atoms_of_program P` does not determine
+the datum.
+
+A drawing belongs to `D A P` exactly when it is well formed, satisfies `P`, and
+has domain `A \ H P`. Here `H P` is the union of selectors of `always hideatom`
+rules. Boxes keep their strictly positive rational dimensions. Theorems
+`covered_visible_iff` and `covered_none_iff` characterize presence and absence,
+including absence outside `A`.
+
+- `D_empty` and `D_empty_nonempty` show that every finite datum admits a drawing
+  of the empty program and every such drawing covers exactly the datum.
+- `unmentioned_visible` gives a box to every unmentioned atom in the datum.
+  In `hide_one_of_two`, hiding one atom leaves the other visible.
+- `hide_singleton` and `hide_breaks_inclusion` show that hiding the only atom
+  leaves just the blank drawing. The empty program requires that atom to be visible.
+- `size_hide_conflict` shows that a positive size rule and a positive hide rule
+  selecting the same atom leave no covered drawing.
+
+### Refinement with hiding
+
+For a fixed datum, `covered_refinement` proves
+
+```lean
+Positive P → P ⊆ Q → ∀ R' ∈ D A Q, ∃ R ∈ D A P, Restricts R' R
+```
+
+Only the smaller program must consist entirely of `always` rules. The added rules
+may use either qualifier. The proof needs no assumption that all selector atoms
+belong to `A`. The witness preserves the exact box at every surviving atom, including
+its coordinates and dimensions. This existence result makes no prediction about
+two independent runs of a renderer.
+
+The construction keeps all old boxes and restores only newly hidden atoms. It
+bounds the right edges of the old boxes and places disjoint unit boxes farther
+right. Capping the right edge of each group boundary at that bound preserves
+exactly the original members. This works for unary groups and for each binary
+key, even if the key itself has no box. Both cyclic directions keep the same
+rotation on every eligible maximal path.
+
+When `P ⊆ Q` and the visible sets agree, `D_subset_of_same_visibility` gives
+`D A Q ⊆ D A P` for arbitrary qualifiers. Equality of `H P` and `H Q` suffices
+(`D_subset_of_same_hidden`).
+
+The positivity hypothesis cannot be dropped in general. In
+`never_group_counterexample`, the datum is `{a}` and the only rule of `P` is
+`never group₁ {a}`. The visible box always fits its own boundary, so `D {a} P`
+is empty. Adding `always hideatom {a}` admits the blank drawing, which has no
+extension satisfying the smaller program.
+
+### Relation to the original semantics
+
+The original `denotes_empty`, `refinement`, `antimonotonicity`, `compose_eq_inter`,
+and `unsat_iff_empty` concern `⟦P⟧` in Main. Every covered drawing belongs to
+`⟦P⟧` (`D_subset_denotes`). Thus an empty original denotation implies an empty
+covered one. The covered emptiness test `D_unsat_iff` quantifies over well-formed
+drawings with the required domain. The one-atom hiding example also rules out a
+general intersection law for covered denotations.
+
+Run `lake build Coverage` to check this module or `lake build` for all default targets.
+
+## Counterfactuals
 
 `IsCounterfactual` defines which drawings qualify as counterfactuals. On the branch
 used for the reported IIS, the drawing must realize a **maximum-cardinality feasible
@@ -86,7 +152,7 @@ Open `Main.lean` in VS Code (with Lean 4 extension) and:
 - Use `#check` commands (add at end of file):
   ```lean
   #check refinement
-  #check monotonicity
+  #check antimonotonicity
   #check unsat_iff_empty
   ```
 

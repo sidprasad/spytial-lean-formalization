@@ -6,6 +6,9 @@ package cndsemantics
 @[default_target]
 lean_lib Main
 
+@[default_target]
+lean_lib Coverage
+
 lean_lib AbstractSolver
 
 @[default_target]
