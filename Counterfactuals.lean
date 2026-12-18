@@ -228,8 +228,9 @@ end Generic
 -- 2. Diagram-element relations
 --------------------------------------------------------------------------------
 
-/-- A primitive positional rule, with both endpoints explicit. -/
+/-- A primitive requirement on the presence or relative position of boxes. -/
 inductive Rel where
+  | visible (a : Atom)
   | left (a b : Atom)
   | above (a b : Atom)
   | aligned_v (a b : Atom)
@@ -237,6 +238,7 @@ inductive Rel where
 deriving DecidableEq
 
 def holds (R : Realization) : Rel → Prop
+  | .visible a => ∃ b, R a = some b
   | .left a b  => lift₂ R {(a, b)} leftOf
   | .above a b => lift₂ R {(a, b)} above
   | .aligned_v a b => lift₂ R {(a, b)} aligned_v
@@ -402,7 +404,8 @@ noncomputable def cyclicPaths (X : Selector₂) : Rotation → List (List Atom)
 noncomputable def translate? : Constraint → Option (List Disjunction)
   | .orientation X d => some (pairConstraints X (fun a b => orientationRels a b d))
   | .align X d       => some (pairConstraints X (fun a b => alignRels a b d))
-  | .cyclic X r      => some ((cyclicPaths X r).map cyclicDisjunction)
+  | .cyclic X r      => some (conjuncts ((endpoints X).toList.map Rel.visible) ++
+                             (cyclicPaths X r).map cyclicDisjunction)
   | _ => none
 
 /-! ### Satisfaction of the emitted constraints -/
@@ -461,13 +464,16 @@ private lemma cyclicDisjunction_iff (R : Realization) (L : List Atom) (hlen : 2 
     modelsDisjunction R (cyclicDisjunction L) ↔ ∃ k, k < L.length ∧ allPairs_ok R L k := by
   simp [modelsDisjunction, cyclicDisjunction, cyclicRelations_iff R L _ hlen]
 
-private lemma cyclic_iff (R : Realization) (X : Selector₂) (rot : Rotation) :
-    (∀ u ∈ (cyclicPaths X rot).map cyclicDisjunction, modelsDisjunction R u) ↔
-    sat_cyclic R X rot := by
-  cases rot <;>
-    simp only [cyclicPaths, sat_cyclic, sat_cyclic_cw, sat_cyclic_ccw, List.forall_mem_filter,
-      List.forall_mem_map, decide_eq_true_eq] <;>
-    exact forall₂_congr fun L _ => imp_congr_right fun hlen => cyclicDisjunction_iff R _ hlen.le
+theorem cyclic_paths_iff (R : Realization) (X : Selector₂) (rot : Rotation) :
+    modelsC R (.cyclic X rot) ↔
+      (∀ a ∈ endpoints X, ∃ b, R a = some b) ∧
+      ∀ L ∈ cyclicPaths X rot, ∃ k, k < L.length ∧ allPairs_ok R L k := by
+  cases rot <;> simp only [modelsC, sat_cyclic, cyclicPaths, List.forall_mem_filter,
+    List.forall_mem_map, decide_eq_true_eq]
+
+lemma cyclic_path_long {X : Selector₂} {rot : Rotation} {L : List Atom}
+    (h : L ∈ cyclicPaths X rot) : 2 < L.length := by
+  cases rot <;> exact of_decide_eq_true (List.mem_filter.mp h).2
 
 /-- A constraint holds exactly when all the disjunctions it generates hold. -/
 theorem translate_iff {R : Realization} {c : Constraint} {us : List Disjunction}
@@ -480,7 +486,11 @@ theorem translate_iff {R : Realization} {c : Constraint} {us : List Disjunction}
   case align X d =>
     rw [pairConstraints_iff, modelsC, sat_align_iff_singletons]
     exact forall₂_congr fun p _ => alignRels_iff R p.1 p.2 d
-  case cyclic X rot => exact cyclic_iff R X rot
+  case cyclic X rot =>
+    rw [cyclic_paths_iff, List.forall_mem_append, conjuncts_iff]
+    simp only [List.forall_mem_map, Finset.mem_toList, holds]
+    exact and_congr_right fun _ => forall₂_congr fun L hL =>
+      cyclicDisjunction_iff R L (cyclic_path_long hL).le
 
 theorem translate_sound {R : Realization} {q : Constraint} {us : List Disjunction}
     (hq : translate? q = some us) (h : ∀ u ∈ us, modelsDisjunction R u) : modelsC R q :=

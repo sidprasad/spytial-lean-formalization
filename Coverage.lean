@@ -224,13 +224,17 @@ private lemma keep_pairs {L : List Atom} {k j : ℕ}
   exact ⟨⟨b, d, keep _ b x hb hx, keep _ d y hd hy, hh⟩,
          ⟨u, v, keep _ u x hu hx, keep _ v y hv hy, hvrel⟩⟩
 
-/-- Both realizations use the same paths. For each path we can reuse the rotation from `R`. -/
+/-- Keep every selected box, then reuse the rotation from `R` on each long path. -/
 private lemma keep_cyclic {X : Selector₂} {rot : Rotation}
     (h : sat_cyclic R X rot) (ht : sat_cyclic T X rot) : sat_cyclic U X rot := by
-  cases rot <;> simp only [sat_cyclic, sat_cyclic_cw, sat_cyclic_ccw] at h ht ⊢ <;>
-    intro L hL hn <;>
-    obtain ⟨k, hk, hp⟩ := h L hL hn <;>
-    obtain ⟨_, _, ht'⟩ := ht L hL hn <;>
+  constructor
+  · intro a ha
+    obtain ⟨b, hb⟩ := h.1 a ha
+    obtain ⟨c, hc⟩ := ht.1 a ha
+    exact ⟨b, keep a b c hb hc⟩
+  · intro L hL path hn
+    obtain ⟨k, hk, hp⟩ := h.2 L hL hn
+    obtain ⟨_, _, ht'⟩ := ht.2 L hL hn
     exact ⟨k, hk, keep_pairs keep hp ht'⟩
 
 private lemma keep_models (h : modelsP R P) (ht : modelsP T P)
@@ -531,6 +535,15 @@ theorem size_hide_conflict {w t : PosRat} {S T : Selector₁}
   intro R hR
   obtain ⟨b, hb, _⟩ := hR.1.1.2 _ hs has
   exact (covered_visible_iff hR a |>.mp ⟨b, hb⟩).2 (Finset.mem_biUnion.mpr ⟨_, hh, hat⟩)
+
+/-- Hiding either endpoint of any selected pair conflicts with a cyclic constraint,
+even if the selector produces no path of length three. -/
+theorem cyclic_hide_conflict {X : Selector₂} {rot : Rotation}
+    (hc : .cyclic X rot ∈ P) (ha : a ∈ endpoints X) (hidden : a ∈ H P) : D A P = ∅ := by
+  apply Set.eq_empty_of_forall_notMem
+  intro R hR
+  have boxes := (hR.1.1.2 _ hc).1
+  exact ((covered_visible_iff hR a).mp (boxes a ha)).2 hidden
 
 /-- A single 2 × 1 box for `a` satisfies the size rule. This realization becomes
 maximal when `b` is hidden. It is the restriction of a maximal realization with both boxes. -/

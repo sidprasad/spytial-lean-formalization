@@ -14,14 +14,20 @@ height, and distinct atoms in the domain of $R$ have distinct, nonoverlapping
 boxes. Write $\mathcal{R}_{\mathsf{wf}}$ for the set of such realizations.
 
 [Selectors](Main.lean#L83) identify *which* atoms or pairs of atoms a rule
-applies to. [Constraints](Main.lean#L283) determine which atoms appear and
+applies to. [Constraints](Main.lean#L285) determine which atoms appear and
 *where* their boxes may appear. Selectors are evaluated on the full datum.
 For instance, if both `size` and `hideAtom` select $a$, the first requires
 a box for $a$ and the second forbids one. The two constraints
-[conflict](Coverage.lean#L527).
+[conflict](Coverage.lean#L531).
+
+Every endpoint selected by [`cyclic`](Main.lean#L267) must have a box.
+With [at most two distinct atoms](Main.lean#L578), either direction allows
+any placement of those boxes. For example, if the selector returns only
+`(a, b)`, [hiding either atom](Coverage.lean#L541) makes the program
+unsatisfiable. Only paths with at least three atoms impose a cyclic order.
 
 A program $P$ is a finite set of constraints. A realization
-[satisfies](Main.lean#L301) $P$ if it satisfies every constraint in $P$.
+[satisfies](Main.lean#L303) $P$ if it satisfies every constraint in $P$.
 
 ```math
 R \models P \iff \forall c \in P.\; R \models c
@@ -42,12 +48,12 @@ realizations.
 For example, suppose the datum contains two atoms, $a$ and $b$. A single
 $2 \times 1$ box for $a$ satisfies `size(a, 2, 1)`. We can still add a box
 for $b$. Once we add `hideAtom(b)`, the same one-box realization
-[becomes maximal](Coverage.lean#L537).
+[becomes maximal](Coverage.lean#L550).
 
 In Lean, the spatial denotation on the finite atom set `A` is
 [`D A P`](Coverage.lean#L47). It takes the maximal elements of
 [`denotesOn A P`](Coverage.lean#L21). The notation `⟦P⟧` in `Main.lean`
-refers to [`denotes P`](Main.lean#L305), before fixing the datum or taking
+refers to [`denotes P`](Main.lean#L307), before fixing the datum or taking
 maximal elements.
 
 ## Theorems
@@ -76,9 +82,9 @@ the programmer has left visible. This includes atoms that no rule mentions.
 \mathrm{dom}\,R = \mathsf{Atom} \setminus H(P)
 ```
 
-The [proof](Coverage.lean#L325) extends any satisfying realization by
+The [proof](Coverage.lean#L329) extends any satisfying realization by
 placing the missing, unhidden atoms to the right of all existing boxes.
-A [group boundary](Main.lean#L160) might extend that far, so the proof
+A [group boundary](Main.lean#L163) might extend that far, so the proof
 first trims its right edge without excluding any member.
 
 ### [Refinement](Spatial.lean#L34)
@@ -100,7 +106,7 @@ realizations that fail to satisfy it.
 ```
 
 If adding `hideAtom(S)` leaves the program satisfiable,
-[removing the selected boxes](Coverage.lean#L424) from each earlier
+[removing the selected boxes](Coverage.lean#L428) from each earlier
 realization gives exactly the new denotation.
 
 ### [Antimonotonicity](Spatial.lean#L41)
@@ -117,7 +123,7 @@ denotation of $Q$ also belongs to the denotation of $P$.
 ### [Composition](Spatial.lean#L52)
 
 A programmer might combine a library author's specification $P$ with
-a specification $Q$ of their own. Their [composition](Main.lean#L298)
+a specification $Q$ of their own. Their [composition](Main.lean#L300)
 $P \circ Q = P \cup Q$ [refines both](Spatial.lean#L46).
 
 ```math
@@ -129,6 +135,14 @@ We [intersect the satisfying realizations](Coverage.lean#L33) before
 taking maximal elements. In the two-atom example, the maximal realizations
 of `size(a, 2, 1)` and `hideAtom(b)` have different domains. Their
 intersection is empty even though the composition has a realization.
+
+The [full abstraction theorem](Main.lean#L492) uses all satisfying
+realizations, including partial ones. Equality of maximal diagrams alone
+does not guarantee that two programs can replace each other in a composition.
+On a datum containing only $a$, the empty program and `group({a})` have
+the same maximal diagrams. Adding `hideAtom(a)` to the empty program gives
+the empty diagram. Adding it to the group makes the program unsatisfiable
+because the group requires a box for $a$.
 
 ### [Unsatisfiability](Spatial.lean#L63)
 
@@ -145,11 +159,11 @@ satisfies it. Adding constraints cannot resolve such a conflict.
 
 Suppose `left` and `directlyRight` select the same pair of atoms.
 The two orders conflict, but the horizontal alignment required by
-`directlyRight` can [still hold](Counterfactuals.lean#L625). This is why
+`directlyRight` can [still hold](Counterfactuals.lean#L635). This is why
 Spytial computes repairs over individual positional requirements.
 
 Fix a satisfiable background program $B$ that includes size and visibility
-constraints. The [translation](GlobalCounterfactuals.lean#L285) preserves
+constraints. The [translation](GlobalCounterfactuals.lean#L284) preserves
 the spatial denotation for orientation, alignment, cyclic order and groups
 with visible members. For groups of two or more atoms, every displayed
 nonmember must lie strictly outside the group's
@@ -178,15 +192,16 @@ retains a maximum number of requirements.
 
 ## Check the proofs
 
-Install [elan](https://github.com/leanprover/elan), then run these commands
+Install [elan](https://github.com/leanprover/elan), then run the check script
 from the repository root. [lean-toolchain](lean-toolchain) pins Lean 4.24.0.
 
 ```sh
-lake exe cache get
-lake build
+./check.sh
 ```
 
-The default build checks the spatial semantics and counterfactual proofs.
+The script fetches the Mathlib cache, builds the project and reports the
+axioms used by the main theorems. It fails if a checked theorem depends
+on an unfinished proof (`sorryAx`).
 [CyclicConjecture.lean](CyclicConjecture.lean) contains an open conjecture
 about requiring both cyclic orders on the same selector. It is separate
 from the default build.
@@ -207,6 +222,8 @@ open Spytial
 #check Spatial.unsatisfiability
 #check D_insert_hide
 #print axioms D_insert_hide
+#check cyclic_iff_of_at_most_two
+#check cyclic_hide_conflict
 #check Counterfactual.directlyRight_partial_keep
 #check group_iff_tight
 #check Counterfactual.Global.cycleRequirements_rotate

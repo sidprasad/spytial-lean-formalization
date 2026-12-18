@@ -195,7 +195,7 @@ private def canonical : Rel → Rel
 
 private theorem canonical_iff (r : Rel) : holds R (canonical r) ↔ holds R r := by
   cases r with
-  | left | above => rfl
+  | visible | left | above => rfl
   | aligned_h a b | aligned_v a b =>
     simp only [canonical]
     split
@@ -209,7 +209,11 @@ private def facts (X : Selector₂) (f : Atom → Atom → List Rel) : Finset Re
 noncomputable def requirements (V : Finset Atom) : Constraint → Finset Requirement
   | .orientation X d => facts X (fun a b => orientationRels a b d)
   | .align X d => facts X (fun a b => alignRels a b d)
-  | .cyclic X rot => (cyclicPaths X rot).toFinset.biUnion cycleRequirements
+  | .cyclic X rot =>
+    -- The background already supplies boxes for V. Record any missing endpoints
+    -- even when the selector generates no geometric comparisons.
+    ((endpoints X \ V).image fun a => .fact (.visible a)) ∪
+      (cyclicPaths X rot).toFinset.biUnion cycleRequirements
   | .group₁ S => exclusions V S
   | .group₂ X _ => (firstOf X).biUnion fun k => exclusions V (membersAt X k)
   | .size .. | .hideatom .. => ∅
@@ -219,16 +223,6 @@ private theorem facts_iff (X : Selector₂) (f : Atom → Atom → List Rel) :
     ∀ d ∈ pairConstraints X f, modelsDisjunction R d := by
   simp only [facts, all_biUnion, Finset.forall_mem_image, List.mem_toFinset, Holds, canonical_iff,
     pairConstraints, List.forall_mem_flatMap, Finset.mem_toList, conjuncts_iff]
-
-private theorem paths_iff (X : Selector₂) (rot : Rotation) :
-    modelsC R (.cyclic X rot) ↔
-      ∀ L ∈ cyclicPaths X rot, ∃ k, k < L.length ∧ allPairs_ok R L k := by
-  cases rot <;> simp only [modelsC, sat_cyclic, sat_cyclic_cw, sat_cyclic_ccw, cyclicPaths,
-    List.forall_mem_filter, List.forall_mem_map, decide_eq_true_eq]
-
-private theorem path_long {X : Selector₂} {rot : Rotation} {L : List Atom}
-    (h : L ∈ cyclicPaths X rot) : 2 < L.length := by
-  cases rot <;> exact of_decide_eq_true (List.mem_filter.mp h).2
 
 private theorem keyed_iff (X : Selector₂) (edge : Bool) :
     modelsC R (.group₂ X edge) ↔ ∀ k ∈ firstOf X, sat_group₁_core R (membersAt X k) := by
@@ -256,12 +250,17 @@ theorem kept_constraint_satisfied {c : Constraint} (scope : Positional (A \ H B)
     exact translate_sound (us := pairConstraints X (fun a b => alignRels a b d))
       rfl ((facts_iff _ _).mp h)
   | cyclic X rot =>
-    rw [paths_iff]
-    intro L hL
-    apply (rotation_iff (representative_rotated L)).mp
-    refine ⟨k (representative L), (cycle_iff (path_long hL)).mp ?_⟩
-    rw [requirements, all_biUnion] at h
-    exact h L (List.mem_toFinset.mpr hL)
+    rw [cyclic_paths_iff]
+    rw [requirements, Finset.forall_mem_union, Finset.forall_mem_image, all_biUnion] at h
+    constructor
+    · intro a ha
+      by_cases hv : a ∈ A \ H B
+      · exact ((coverage_iff_maximal.mpr drawing.1).2 a).mpr hv
+      · exact h.1 (Finset.mem_sdiff.mpr ⟨ha, hv⟩)
+    · intro L hL
+      apply (rotation_iff (representative_rotated L)).mp
+      refine ⟨k (representative L), (cycle_iff (cyclic_path_long hL)).mp ?_⟩
+      exact h.2 L (List.mem_toFinset.mpr hL)
   | group₁ S => exact (exclusions_iff drawing.1 scope).mp h
   | group₂ X edge =>
     rw [requirements, all_biUnion] at h
@@ -309,11 +308,13 @@ theorem denotes_eq_requirements {Q : Program} (scope : ∀ c ∈ Q, Positional (
       rw [requirements, facts_iff]
       exact (translate_iff (c := .align X d) (R := R) rfl).mpr sat
     | cyclic X rot =>
-      rw [requirements, all_biUnion]
+      rw [requirements, Finset.forall_mem_union, Finset.forall_mem_image, all_biUnion]
+      obtain ⟨boxes, paths⟩ := (cyclic_paths_iff R X rot).mp sat
+      refine ⟨fun a ha => boxes a (Finset.mem_sdiff.mp ha).1, ?_⟩
       intro L hL
       have mem := List.mem_toFinset.mp hL
-      have ok := (rotation_iff (representative_rotated L)).mpr ((paths_iff X rot).mp sat L mem)
-      exact (cycle_iff (path_long mem)).mpr (offsets _ ok)
+      have ok := (rotation_iff (representative_rotated L)).mpr (paths L mem)
+      exact (cycle_iff (cyclic_path_long mem)).mpr (offsets _ ok)
     | group₁ S => exact (exclusions_iff bg pos).mpr sat
     | group₂ X edge =>
       rw [requirements, all_biUnion]
