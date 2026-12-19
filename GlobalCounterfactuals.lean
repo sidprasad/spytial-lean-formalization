@@ -247,14 +247,10 @@ theorem kept_constraint_satisfied {c : Constraint} (scope : Positional c)
   have h : ∀ u ∈ requirements (A \ H B) c, Holds R k u :=
     fun u hu => drawing.2 u (kept hu)
   cases c with
-  | orientation X d =>
-    exact translate_sound (us := pairConstraints X (fun a b => orientationRels a b d))
-      rfl dom ((facts_iff _ _).mp h)
-  | align X d =>
-    exact translate_sound (us := pairConstraints X (fun a b => alignRels a b d))
-      rfl dom ((facts_iff _ _).mp h)
+  | orientation | align =>
+    rw [requirements, facts_iff] at h
+    exact translate_sound rfl dom h
   | cyclic X rot =>
-    rw [cyclic_paths_iff]
     refine ⟨dom, fun L hL => ?_⟩
     apply (rotation_iff (representative_rotated L)).mp
     refine ⟨k (representative L), (cycle_iff (cyclic_path_long hL)).mp ?_⟩
@@ -306,18 +302,14 @@ theorem denotes_eq_requirements {Q : Program} (scope : ∀ c ∈ Q, Positional c
     have sat := satQ c hc
     have pos := scope c hc
     cases c with
-    | orientation X d =>
+    | orientation | align =>
       rw [requirements, facts_iff]
-      exact ((translate_iff (c := .orientation X d) (R := R) rfl).mpr sat).2
-    | align X d =>
-      rw [requirements, facts_iff]
-      exact ((translate_iff (c := .align X d) (R := R) rfl).mpr sat).2
+      exact ((translate_iff rfl).mpr sat).2
     | cyclic X rot =>
       rw [requirements, all_biUnion]
-      have paths := ((cyclic_paths_iff R X rot).mp sat).2
       intro L hL
       have mem := List.mem_toFinset.mp hL
-      have ok := (rotation_iff (representative_rotated L)).mpr (paths L mem)
+      have ok := (rotation_iff (representative_rotated L)).mpr (sat.2 L mem)
       exact (cycle_iff (cyclic_path_long mem)).mpr (offsets _ ok)
     | group₁ S => exact (exclusions_iff bg (inputs _ hc)).mpr sat
     | group₂ X edge =>

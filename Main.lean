@@ -130,13 +130,6 @@ inductive Constraint where
 | hideatom    : Selector₁ → Constraint
 deriving DecidableEq
 
-/-- Atoms whose boxes the rule uses. A group key alone needs no box. -/
-def requiredAtoms : Constraint → Selector₁
-  | .orientation X _ | .align X _ | .cyclic X _ => endpoints X
-  | .size _ _ S | .group₁ S => S
-  | .group₂ X _ => X.image Prod.snd
-  | .hideatom _ => ∅
-
 --------------------------------------------------------------------------------
 -- Constraint Satisfaction Rules
 --------------------------------------------------------------------------------
@@ -272,15 +265,18 @@ def allPairs_ok (R : Realization) (L : List Atom) (k : Nat) : Prop :=
     hrel R L i j k (Nat.lt_trans hij hjn) hjn ∧
     vrel R L i j k (Nat.lt_trans hij hjn) hjn
 
+/-- Maximal paths that impose a cyclic order, in the requested direction. -/
+noncomputable def cyclicPaths (X : Selector₂) (rot : Rotation) : List (List Atom) :=
+  let paths := match rot with
+    | .clockwise => maximalSimplePaths X
+    | .counterclockwise => (maximalSimplePaths X).map List.reverse
+  paths.filter fun L => 2 < L.length
+
 /-- Every selected endpoint needs a box, even for a self-loop or a pair.
 Only paths of at least three atoms constrain the placement of those boxes. -/
 noncomputable def sat_cyclic (R : Realization) (X : Selector₂) (rot : Rotation) : Prop :=
   DefinedOn R (endpoints X) ∧
-  ∀ L ∈ maximalSimplePaths X,
-    let path := match rot with
-      | .clockwise => L
-      | .counterclockwise => L.reverse
-    2 < path.length → ∃ k, k < path.length ∧ allPairs_ok R path k
+  ∀ L ∈ cyclicPaths X rot, ∃ k, k < L.length ∧ allPairs_ok R L k
 
 noncomputable abbrev sat_cyclic_cw (R : Realization) (X : Selector₂) : Prop :=
   sat_cyclic R X .clockwise
@@ -300,40 +296,6 @@ def modelsC (R : Realization) : Constraint → Prop
 | .group₁      S   => sat_group₁_core R S
 | .group₂      X _ => sat_group₂_core R X
 | .cyclic      X r => sat_cyclic      R X r
-
-private lemma lift₂_definedOn {R : Realization} {X : Selector₂} {p : Box → Box → Prop}
-    (h : lift₂ R X p) : DefinedOn R (endpoints X) := by
-  intro a ha
-  rcases Finset.mem_union.mp ha with ha | ha
-  · obtain ⟨⟨x, y⟩, hxy, rfl⟩ := Finset.mem_image.mp ha
-    obtain ⟨b, _, hb, _⟩ := h hxy
-    exact ⟨b, hb⟩
-  · obtain ⟨⟨x, y⟩, hxy, rfl⟩ := Finset.mem_image.mp ha
-    obtain ⟨_, b, _, hb, _⟩ := h hxy
-    exact ⟨b, hb⟩
-
-/-- Every atom used by a satisfied constraint belongs to the domain of the realization. -/
-theorem modelsC.definedOn {R : Realization} {c : Constraint} (h : modelsC R c) :
-    DefinedOn R (requiredAtoms c) := by
-  cases c with
-  | orientation X d => cases d <;> exact lift₂_definedOn h
-  | align X d => cases d <;> exact lift₂_definedOn h
-  | cyclic X r => exact h.1
-  | size w t S =>
-    intro a ha
-    obtain ⟨b, hb, _⟩ := h ha
-    exact ⟨b, hb⟩
-  | group₁ S =>
-    intro a ha
-    obtain ⟨b, hb, _⟩ := h.choose_spec.1 a ha
-    exact ⟨b, hb⟩
-  | group₂ X _ =>
-    intro a ha
-    obtain ⟨⟨k, x⟩, hk, rfl⟩ := Finset.mem_image.mp ha
-    have key : k ∈ firstOf X := Finset.mem_image_of_mem first hk
-    obtain ⟨b, hb, _⟩ := (h.choose_spec k key).1 x hk
-    exact ⟨b, hb⟩
-  | hideatom S => simp [DefinedOn, requiredAtoms]
 
 --------------------------------------------------------------------------------
 -- Programs and denotations
@@ -575,6 +537,34 @@ theorem constraint_redundant (P : Program) (q : Constraint)
 -- Atom Footprint
 --------------------------------------------------------------------------------
 
+/-- Atoms whose boxes the rule uses. A group key alone needs no box. -/
+def requiredAtoms : Constraint → Selector₁
+  | .orientation X _ | .align X _ | .cyclic X _ => endpoints X
+  | .size _ _ S | .group₁ S => S
+  | .group₂ X _ => X.image Prod.snd
+  | .hideatom _ => ∅
+
+private lemma lift₂_definedOn {R : Realization} {X : Selector₂} {p : Box → Box → Prop}
+    (h : lift₂ R X p) : DefinedOn R (endpoints X) := by
+  simp only [DefinedOn, endpoints, Finset.forall_mem_union, Finset.forall_mem_image, Prod.forall]
+  unfold lift₂ at h
+  grind
+
+/-- Every atom used by a satisfied constraint belongs to the domain of the realization. -/
+theorem modelsC.definedOn {R : Realization} {c : Constraint} (h : modelsC R c) :
+    DefinedOn R (requiredAtoms c) := by
+  cases c with
+  | orientation X d | align X d => cases d <;> exact lift₂_definedOn h
+  | cyclic X r => exact h.1
+  | size w t S => exact fun _ ha => (h ha).imp fun _ => And.left
+  | group₁ S => exact fun a ha => (h.choose_spec.1 a ha).imp fun _ => And.left
+  | group₂ X _ =>
+    simp only [DefinedOn, requiredAtoms, Finset.forall_mem_image, Prod.forall]
+    intro k x hk
+    have key : k ∈ firstOf X := Finset.mem_image_of_mem first hk
+    exact ((h.choose_spec k key).1 x hk).imp fun _ => And.left
+  | hideatom S => simp [DefinedOn, requiredAtoms]
+
 /-- Extract the set of atoms mentioned by a constraint. -/
 def atoms_of_constraint : Constraint → Finset Atom
 | .group₂      X _  => endpoints X
@@ -592,26 +582,15 @@ def atoms_of_program (P : Program) : Finset Atom :=
 lemma cyclic_ccw_eq_cw_reverse (R : Realization) (X : Selector₂) :
     sat_cyclic_ccw R X =
       ((∀ a ∈ endpoints X, ∃ b, R a = some b) ∧ ∀ L ∈ maximalSimplePaths X,
-        2 < L.reverse.length → ∃ k, k < L.reverse.length ∧ allPairs_ok R L.reverse k) :=
-  rfl
+        2 < L.reverse.length → ∃ k, k < L.reverse.length ∧ allPairs_ok R L.reverse k) := by
+  simp only [sat_cyclic_ccw, sat_cyclic, DefinedOn, cyclicPaths, List.forall_mem_filter,
+    List.forall_mem_map, decide_eq_true_eq]
 
 private lemma dfs_length_le (succ : Atom → List Atom) (cur : Atom) (vis : List Atom)
     (fuel : ℕ) {L : List Atom} (h : L ∈ simplePathsFrom.dfs succ cur vis fuel) :
     L.length ≤ vis.length + fuel := by
-  induction fuel generalizing cur vis with
-  | zero => simp [simplePathsFrom.dfs] at h; simp [h]
-  | succ n ih =>
-    rw [simplePathsFrom.dfs] at h
-    split at h
-    · simp only [List.mem_singleton] at h
-      simp [h]
-    · split at h
-      · simp only [List.mem_singleton] at h
-        simp [h]
-      · obtain ⟨next, _, hnext⟩ := List.mem_flatMap.mp h
-        have bound := ih next (cur :: vis) hnext
-        simp only [List.length_cons] at bound
-        omega
+  fun_induction simplePathsFrom.dfs succ cur vis fuel <;> simp_all [List.mem_flatMap]
+  grind
 
 /-- With at most two distinct endpoints, either direction admits every placement
 in which all selected atoms have boxes. -/
@@ -619,11 +598,12 @@ theorem cyclic_iff_of_at_most_two (R : Realization) (X : Selector₂) (rot : Rot
     (small : (endpoints X).card ≤ 2) :
     modelsC R (.cyclic X rot) ↔ ∀ a ∈ endpoints X, ∃ b, R a = some b := by
   refine ⟨fun h => h.1, fun boxes => ⟨boxes, ?_⟩⟩
-  intro L hL
-  obtain ⟨start, _, h⟩ := List.mem_flatMap.mp (List.mem_filter.mp hL).1
-  have bound := dfs_length_le (nextMap X) start [] (endpoints X).card h
-  simp only [List.length_nil, zero_add] at bound
-  cases rot <;> simp [show ¬ 2 < L.length from not_lt.mpr (bound.trans small)]
+  have short : ∀ L ∈ maximalSimplePaths X, L.length ≤ 2 := by
+    intro L hL
+    obtain ⟨start, _, h⟩ := List.mem_flatMap.mp (List.mem_filter.mp hL).1
+    apply le_trans _ small
+    simpa using dfs_length_le (nextMap X) start [] (endpoints X).card h
+  cases rot <;> simp [cyclicPaths] <;> grind
 
 lemma leftOf_asymm {b₁ b₂ : Box} (hw₁ : 0 ≤ b₁.width) (hw₂ : 0 ≤ b₂.width)
     (h : leftOf b₁ b₂) : ¬ leftOf b₂ b₁ := by

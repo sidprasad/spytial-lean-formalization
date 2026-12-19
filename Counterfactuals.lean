@@ -393,9 +393,7 @@ noncomputable def cyclicRelations (L : List Atom) (k : Nat) : List Rel :=
 noncomputable def cyclicDisjunction (L : List Atom) : Disjunction :=
   (List.range L.length).map fun k => (cyclicRelations L k).toFinset
 
-noncomputable def cyclicPaths (X : Selector₂) : Rotation → List (List Atom)
-  | .clockwise        => (maximalSimplePaths X).filter (fun L => 2 < L.length)
-  | .counterclockwise => ((maximalSimplePaths X).map List.reverse).filter (fun L => 2 < L.length)
+export Spytial (cyclicPaths)
 
 /-- Translate a positional constraint to disjunctions of diagram-element relations.
     An empty selector emits `some []`. An unsupported constraint returns `none`. -/
@@ -464,13 +462,12 @@ private lemma cyclicDisjunction_iff (R : Realization) (L : List Atom) (hlen : 2 
 theorem cyclic_paths_iff (R : Realization) (X : Selector₂) (rot : Rotation) :
     modelsC R (.cyclic X rot) ↔
       DefinedOn R (endpoints X) ∧
-      ∀ L ∈ cyclicPaths X rot, ∃ k, k < L.length ∧ allPairs_ok R L k := by
-  cases rot <;> simp only [modelsC, sat_cyclic, cyclicPaths, List.forall_mem_filter,
-    List.forall_mem_map, decide_eq_true_eq]
+      ∀ L ∈ cyclicPaths X rot, ∃ k, k < L.length ∧ allPairs_ok R L k :=
+  Iff.rfl
 
 lemma cyclic_path_long {X : Selector₂} {rot : Rotation} {L : List Atom}
-    (h : L ∈ cyclicPaths X rot) : 2 < L.length := by
-  cases rot <;> exact of_decide_eq_true (List.mem_filter.mp h).2
+    (h : L ∈ cyclicPaths X rot) : 2 < L.length :=
+  of_decide_eq_true (List.mem_filter.mp h).2
 
 /-- The drawing must supply the input boxes even when the translation emits no comparisons. -/
 theorem translate_iff {R : Realization} {c : Constraint} {us : List Disjunction}

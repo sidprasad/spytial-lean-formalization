@@ -232,9 +232,9 @@ private lemma keep_cyclic {X : Selector₂} {rot : Rotation}
     obtain ⟨b, hb⟩ := h.1 a ha
     obtain ⟨c, hc⟩ := ht.1 a ha
     exact ⟨b, keep a b c hb hc⟩
-  · intro L hL path hn
-    obtain ⟨k, hk, hp⟩ := h.2 L hL hn
-    obtain ⟨_, _, ht'⟩ := ht.2 L hL hn
+  · intro L hL
+    obtain ⟨k, hk, hp⟩ := h.2 L hL
+    obtain ⟨_, _, ht'⟩ := ht.2 L hL
     exact ⟨k, hk, keep_pairs keep hp ht'⟩
 
 private lemma keep_models (h : modelsP R P) (ht : modelsP T P)
