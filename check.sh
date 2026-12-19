@@ -25,6 +25,8 @@ open Spytial
 #print axioms Spatial.composition
 #print axioms Spatial.unsatisfiability
 #print axioms D_insert_hide
+#print axioms modelsC.definedOn
+#print axioms required_hide_conflict
 #print axioms cyclic_iff_of_at_most_two
 #print axioms cyclic_hide_conflict
 

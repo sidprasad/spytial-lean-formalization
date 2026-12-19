@@ -89,6 +89,9 @@ def firstOf(s : Selector₂) : Selector₁ := s.image first
 /-- All atoms occurring on either side of a selected pair. -/
 def endpoints (X : Selector₂) : Selector₁ := X.image Prod.fst ∪ X.image Prod.snd
 
+def DefinedOn (R : Realization) (S : Selector₁) : Prop :=
+  ∀ a ∈ S, ∃ b, R a = some b
+
 /-- Each selected atom must have a box satisfying `P`. -/
 def lift₁ (R : Realization) (S : Selector₁) (P : Box → Prop) : Prop :=
   ∀ {a}, a ∈ S → ∃ b, R a = some b ∧ P b
@@ -126,6 +129,13 @@ inductive Constraint where
 | size        : (w h : PosRat) → Selector₁ → Constraint
 | hideatom    : Selector₁ → Constraint
 deriving DecidableEq
+
+/-- Atoms whose boxes the rule uses. A group key alone needs no box. -/
+def requiredAtoms : Constraint → Selector₁
+  | .orientation X _ | .align X _ | .cyclic X _ => endpoints X
+  | .size _ _ S | .group₁ S => S
+  | .group₂ X _ => X.image Prod.snd
+  | .hideatom _ => ∅
 
 --------------------------------------------------------------------------------
 -- Constraint Satisfaction Rules
@@ -265,7 +275,7 @@ def allPairs_ok (R : Realization) (L : List Atom) (k : Nat) : Prop :=
 /-- Every selected endpoint needs a box, even for a self-loop or a pair.
 Only paths of at least three atoms constrain the placement of those boxes. -/
 noncomputable def sat_cyclic (R : Realization) (X : Selector₂) (rot : Rotation) : Prop :=
-  (∀ a ∈ endpoints X, ∃ b, R a = some b) ∧
+  DefinedOn R (endpoints X) ∧
   ∀ L ∈ maximalSimplePaths X,
     let path := match rot with
       | .clockwise => L
@@ -290,6 +300,40 @@ def modelsC (R : Realization) : Constraint → Prop
 | .group₁      S   => sat_group₁_core R S
 | .group₂      X _ => sat_group₂_core R X
 | .cyclic      X r => sat_cyclic      R X r
+
+private lemma lift₂_definedOn {R : Realization} {X : Selector₂} {p : Box → Box → Prop}
+    (h : lift₂ R X p) : DefinedOn R (endpoints X) := by
+  intro a ha
+  rcases Finset.mem_union.mp ha with ha | ha
+  · obtain ⟨⟨x, y⟩, hxy, rfl⟩ := Finset.mem_image.mp ha
+    obtain ⟨b, _, hb, _⟩ := h hxy
+    exact ⟨b, hb⟩
+  · obtain ⟨⟨x, y⟩, hxy, rfl⟩ := Finset.mem_image.mp ha
+    obtain ⟨_, b, _, hb, _⟩ := h hxy
+    exact ⟨b, hb⟩
+
+/-- Every atom used by a satisfied constraint belongs to the domain of the realization. -/
+theorem modelsC.definedOn {R : Realization} {c : Constraint} (h : modelsC R c) :
+    DefinedOn R (requiredAtoms c) := by
+  cases c with
+  | orientation X d => cases d <;> exact lift₂_definedOn h
+  | align X d => cases d <;> exact lift₂_definedOn h
+  | cyclic X r => exact h.1
+  | size w t S =>
+    intro a ha
+    obtain ⟨b, hb, _⟩ := h ha
+    exact ⟨b, hb⟩
+  | group₁ S =>
+    intro a ha
+    obtain ⟨b, hb, _⟩ := h.choose_spec.1 a ha
+    exact ⟨b, hb⟩
+  | group₂ X _ =>
+    intro a ha
+    obtain ⟨⟨k, x⟩, hk, rfl⟩ := Finset.mem_image.mp ha
+    have key : k ∈ firstOf X := Finset.mem_image_of_mem first hk
+    obtain ⟨b, hb, _⟩ := (h.choose_spec k key).1 x hk
+    exact ⟨b, hb⟩
+  | hideatom S => simp [DefinedOn, requiredAtoms]
 
 --------------------------------------------------------------------------------
 -- Programs and denotations
@@ -533,13 +577,9 @@ theorem constraint_redundant (P : Program) (q : Constraint)
 
 /-- Extract the set of atoms mentioned by a constraint. -/
 def atoms_of_constraint : Constraint → Finset Atom
-| .orientation X _  => endpoints X
-| .align       X _  => endpoints X
-| .cyclic      X _  => endpoints X
-| .group₁      S    => S
 | .group₂      X _  => endpoints X
-| .size    _ _  S   => S
 | .hideatom    S    => S
+| c => requiredAtoms c
 
 /-- Atoms mentioned by a program. -/
 def atoms_of_program (P : Program) : Finset Atom :=

@@ -527,23 +527,25 @@ theorem hide_one_of_two {a c : Atom} (hne : c ≠ a) :
   exact ⟨R, hR, (covered_none_iff hR a).mpr (by simp),
     (covered_visible_iff hR c).mpr (by simp [hne, H])⟩
 
+/-- A rule cannot use the box of a hidden atom. -/
+theorem required_hide_conflict {c : Constraint}
+    (hc : c ∈ P) (ha : a ∈ requiredAtoms c) (hidden : a ∈ H P) : D A P = ∅ := by
+  apply Set.eq_empty_of_forall_notMem
+  intro R hR
+  have boxes := (hR.1.1.2 _ hc).definedOn
+  exact ((covered_visible_iff hR a).mp (boxes a ha)).2 hidden
+
 /-- Sizing and hiding the same atom makes the program unsatisfiable. -/
 theorem size_hide_conflict {w t : PosRat} {S T : Selector₁}
     (hs : .size w t S ∈ P) (hh : .hideatom T ∈ P)
-    (has : a ∈ S) (hat : a ∈ T) : D A P = ∅ := by
-  apply Set.eq_empty_of_forall_notMem
-  intro R hR
-  obtain ⟨b, hb, _⟩ := hR.1.1.2 _ hs has
-  exact (covered_visible_iff hR a |>.mp ⟨b, hb⟩).2 (Finset.mem_biUnion.mpr ⟨_, hh, hat⟩)
+    (has : a ∈ S) (hat : a ∈ T) : D A P = ∅ :=
+  required_hide_conflict hs has (mem_H_iff.mpr ⟨T, hh, hat⟩)
 
 /-- Hiding either endpoint of any selected pair conflicts with a cyclic constraint,
 even if the selector produces no path of length three. -/
 theorem cyclic_hide_conflict {X : Selector₂} {rot : Rotation}
-    (hc : .cyclic X rot ∈ P) (ha : a ∈ endpoints X) (hidden : a ∈ H P) : D A P = ∅ := by
-  apply Set.eq_empty_of_forall_notMem
-  intro R hR
-  have boxes := (hR.1.1.2 _ hc).1
-  exact ((covered_visible_iff hR a).mp (boxes a ha)).2 hidden
+    (hc : .cyclic X rot ∈ P) (ha : a ∈ endpoints X) (hidden : a ∈ H P) : D A P = ∅ :=
+  required_hide_conflict hc ha hidden
 
 /-- A single 2 × 1 box for `a` satisfies the size rule. This realization becomes
 maximal when `b` is hidden. It is the restriction of a maximal realization with both boxes. -/

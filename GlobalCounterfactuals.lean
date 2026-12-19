@@ -179,13 +179,19 @@ def membersAt (X : Selector₂) (k : Atom) : Selector₁ :=
     a ∈ membersAt X k ↔ (k, a) ∈ X := by
   simp [membersAt, Finset.mem_image]
 
-/-- Positional recovery starts after size and visibility have been fixed by B.
-Group members must be visible. A group key need not be visible. -/
-def Positional (V : Finset Atom) : Constraint → Prop
-  | .group₁ S => S ⊆ V
-  | .group₂ X _ => ∀ k ∈ firstOf X, membersAt X k ⊆ V
+/-- Size and hiding are fixed by the background program. -/
+def Positional : Constraint → Prop
   | .size .. | .hideatom .. => False
   | _ => True
+
+private lemma members_subset {X : Selector₂} {k : Atom} :
+    membersAt X k ⊆ X.image Prod.snd :=
+  fun _ ha => Finset.mem_image_of_mem Prod.snd (mem_membersAt.mp ha)
+
+private lemma definedOn_iff (drawing : R ∈ D A B) (S : Selector₁) :
+    DefinedOn R S ↔ S ⊆ A \ H B := by
+  have dom := (coverage_iff_maximal.mpr drawing).2
+  exact ⟨fun h a ha => (dom a).mp (h a ha), fun h a ha => (dom a).mpr (h ha)⟩
 
 -- Alignment is symmetric. Count the two orders of a pair only once.
 private def canonical : Rel → Rel
@@ -195,7 +201,7 @@ private def canonical : Rel → Rel
 
 private theorem canonical_iff (r : Rel) : holds R (canonical r) ↔ holds R r := by
   cases r with
-  | visible | left | above => rfl
+  | left | above => rfl
   | aligned_h a b | aligned_v a b =>
     simp only [canonical]
     split
@@ -209,11 +215,7 @@ private def facts (X : Selector₂) (f : Atom → Atom → List Rel) : Finset Re
 noncomputable def requirements (V : Finset Atom) : Constraint → Finset Requirement
   | .orientation X d => facts X (fun a b => orientationRels a b d)
   | .align X d => facts X (fun a b => alignRels a b d)
-  | .cyclic X rot =>
-    -- The background already supplies boxes for V. Record any missing endpoints
-    -- even when the selector generates no geometric comparisons.
-    ((endpoints X \ V).image fun a => .fact (.visible a)) ∪
-      (cyclicPaths X rot).toFinset.biUnion cycleRequirements
+  | .cyclic X rot => (cyclicPaths X rot).toFinset.biUnion cycleRequirements
   | .group₁ S => exclusions V S
   | .group₂ X _ => (firstOf X).biUnion fun k => exclusions V (membersAt X k)
   | .size .. | .hideatom .. => ∅
@@ -236,35 +238,33 @@ private theorem keyed_iff (X : Selector₂) (edge : Bool) :
     choose! fam fits using h
     exact ⟨fam, fits⟩
 
-/-- Retaining every requirement of a source rule suffices to satisfy the rule. -/
-theorem kept_constraint_satisfied {c : Constraint} (scope : Positional (A \ H B) c)
+/-- Given the input boxes, retaining all comparisons suffices to satisfy the rule. -/
+theorem kept_constraint_satisfied {c : Constraint} (scope : Positional c)
+    (inputs : requiredAtoms c ⊆ A \ H B)
     (drawing : Realizes A B M R k) (kept : requirements (A \ H B) c ⊆ M) :
     modelsC R c := by
+  have dom := (definedOn_iff drawing.1 _).mpr inputs
   have h : ∀ u ∈ requirements (A \ H B) c, Holds R k u :=
     fun u hu => drawing.2 u (kept hu)
   cases c with
   | orientation X d =>
     exact translate_sound (us := pairConstraints X (fun a b => orientationRels a b d))
-      rfl ((facts_iff _ _).mp h)
+      rfl dom ((facts_iff _ _).mp h)
   | align X d =>
     exact translate_sound (us := pairConstraints X (fun a b => alignRels a b d))
-      rfl ((facts_iff _ _).mp h)
+      rfl dom ((facts_iff _ _).mp h)
   | cyclic X rot =>
     rw [cyclic_paths_iff]
-    rw [requirements, Finset.forall_mem_union, Finset.forall_mem_image, all_biUnion] at h
-    constructor
-    · intro a ha
-      by_cases hv : a ∈ A \ H B
-      · exact ((coverage_iff_maximal.mpr drawing.1).2 a).mpr hv
-      · exact h.1 (Finset.mem_sdiff.mpr ⟨ha, hv⟩)
-    · intro L hL
-      apply (rotation_iff (representative_rotated L)).mp
-      refine ⟨k (representative L), (cycle_iff (cyclic_path_long hL)).mp ?_⟩
-      exact h.2 L (List.mem_toFinset.mpr hL)
-  | group₁ S => exact (exclusions_iff drawing.1 scope).mp h
+    refine ⟨dom, fun L hL => ?_⟩
+    apply (rotation_iff (representative_rotated L)).mp
+    refine ⟨k (representative L), (cycle_iff (cyclic_path_long hL)).mp ?_⟩
+    rw [requirements, all_biUnion] at h
+    exact h L (List.mem_toFinset.mpr hL)
+  | group₁ S => exact (exclusions_iff drawing.1 inputs).mp h
   | group₂ X edge =>
     rw [requirements, all_biUnion] at h
-    exact (keyed_iff X edge).mpr fun a ha => (exclusions_iff drawing.1 (scope a ha)).mp (h a ha)
+    exact (keyed_iff X edge).mpr fun a ha =>
+      (exclusions_iff drawing.1 (members_subset.trans inputs)).mp (h a ha)
   | size | hideatom => cases (show False from scope)
 
 /-- Choose one suitable offset for each fragment that the drawing satisfies. -/
@@ -276,13 +276,14 @@ private theorem exists_offsets (R : Realization) :
   intro L h
   simpa only [dif_pos h] using h.choose_spec
 
-/-- Translate `P` using the atoms left visible by the background program `B`. -/
+/-- Only positional requirements can be dropped. The background fixes the domain. -/
 noncomputable def translate (A : Finset Atom) (B P : Program) : Finset Requirement :=
   P.biUnion (requirements (A \ H B))
 
-/-- Translation preserves the maximal realizations of the source program. -/
-theorem denotes_eq_requirements {Q : Program} (scope : ∀ c ∈ Q, Positional (A \ H B) c) :
-    D A (B ∪ Q) = {R | ∃ k, Realizes A B (translate A B Q) R k} := by
+/-- Check the domain once, independently of which comparisons are retained. -/
+theorem denotes_eq_requirements {Q : Program} (scope : ∀ c ∈ Q, Positional c) :
+    D A (B ∪ Q) = {R | (∀ c ∈ Q, requiredAtoms c ⊆ A \ H B) ∧
+      ∃ k, Realizes A B (translate A B Q) R k} := by
   have hidden : H B = H (B ∪ Q) := by
     apply Finset.Subset.antisymm (H_mono Finset.subset_union_left)
     intro a ha
@@ -294,45 +295,50 @@ theorem denotes_eq_requirements {Q : Program} (scope : ∀ c ∈ Q, Positional (
   constructor
   · intro hr
     have bg := D_subset_of_same_hidden A Finset.subset_union_left hidden hr
+    have satQ : modelsP R Q := (antimonotonicity Finset.subset_union_right
+      (D_subset_denotes _ _ hr)).2
+    have inputs : ∀ c ∈ Q, requiredAtoms c ⊆ A \ H B := fun c hc =>
+      (definedOn_iff bg _).mp (satQ c hc).definedOn
     obtain ⟨k, offsets⟩ := exists_offsets R
-    refine ⟨k, bg, ?_⟩
+    refine ⟨inputs, k, bg, ?_⟩
     rw [translate, all_biUnion]
     intro c hc
-    have sat := (D_subset_denotes _ _ hr).2 c (Finset.mem_union_right _ hc)
+    have sat := satQ c hc
     have pos := scope c hc
     cases c with
     | orientation X d =>
       rw [requirements, facts_iff]
-      exact (translate_iff (c := .orientation X d) (R := R) rfl).mpr sat
+      exact ((translate_iff (c := .orientation X d) (R := R) rfl).mpr sat).2
     | align X d =>
       rw [requirements, facts_iff]
-      exact (translate_iff (c := .align X d) (R := R) rfl).mpr sat
+      exact ((translate_iff (c := .align X d) (R := R) rfl).mpr sat).2
     | cyclic X rot =>
-      rw [requirements, Finset.forall_mem_union, Finset.forall_mem_image, all_biUnion]
-      obtain ⟨boxes, paths⟩ := (cyclic_paths_iff R X rot).mp sat
-      refine ⟨fun a ha => boxes a (Finset.mem_sdiff.mp ha).1, ?_⟩
+      rw [requirements, all_biUnion]
+      have paths := ((cyclic_paths_iff R X rot).mp sat).2
       intro L hL
       have mem := List.mem_toFinset.mp hL
       have ok := (rotation_iff (representative_rotated L)).mpr (paths L mem)
       exact (cycle_iff (cyclic_path_long mem)).mpr (offsets _ ok)
-    | group₁ S => exact (exclusions_iff bg pos).mpr sat
+    | group₁ S => exact (exclusions_iff bg (inputs _ hc)).mpr sat
     | group₂ X edge =>
       rw [requirements, all_biUnion]
       intro a ha
-      exact (exclusions_iff bg (pos a ha)).mpr ((keyed_iff X edge).mp sat a ha)
+      exact (exclusions_iff bg (members_subset.trans (inputs _ hc))).mpr
+        ((keyed_iff X edge).mp sat a ha)
     | size | hideatom => cases (show False from pos)
-  · rintro ⟨k, draw⟩
+  · rintro ⟨inputs, k, draw⟩
     obtain ⟨⟨wf, sat⟩, covers⟩ := coverage_iff_maximal.mpr draw.1
     refine coverage_iff_maximal.mp ⟨⟨wf, ?_⟩, by simpa only [Covers, hidden] using covers⟩
     intro c hc
     rcases Finset.mem_union.mp hc with hc | hc
     · exact sat c hc
-    · exact kept_constraint_satisfied (scope c hc) draw fun u hu =>
+    · exact kept_constraint_satisfied (scope c hc) (inputs c hc) draw fun u hu =>
         Finset.mem_biUnion.mpr ⟨c, hc, hu⟩
 
-theorem infeasible_iff_empty {Q : Program} (scope : ∀ c ∈ Q, Positional (A \ H B) c) :
-    ¬ Feasible A B (translate A B Q) ↔ D A (B ∪ Q) = ∅ := by
+theorem infeasible_iff_empty {Q : Program} (scope : ∀ c ∈ Q, Positional c) :
+    ¬ ((∀ c ∈ Q, requiredAtoms c ⊆ A \ H B) ∧ Feasible A B (translate A B Q)) ↔
+      D A (B ∪ Q) = ∅ := by
   rw [denotes_eq_requirements scope, Set.eq_empty_iff_forall_notMem]
-  simp [Feasible]
+  simp only [Feasible, Set.mem_setOf_eq, ← not_exists, exists_and_left]
 
 end Spytial.Counterfactual.Global

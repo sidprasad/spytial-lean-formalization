@@ -228,9 +228,8 @@ end Generic
 -- 2. Diagram-element relations
 --------------------------------------------------------------------------------
 
-/-- A primitive requirement on the presence or relative position of boxes. -/
+/-- A primitive positional rule, with both endpoints explicit. -/
 inductive Rel where
-  | visible (a : Atom)
   | left (a b : Atom)
   | above (a b : Atom)
   | aligned_v (a b : Atom)
@@ -238,7 +237,6 @@ inductive Rel where
 deriving DecidableEq
 
 def holds (R : Realization) : Rel → Prop
-  | .visible a => ∃ b, R a = some b
   | .left a b  => lift₂ R {(a, b)} leftOf
   | .above a b => lift₂ R {(a, b)} above
   | .aligned_v a b => lift₂ R {(a, b)} aligned_v
@@ -404,8 +402,7 @@ noncomputable def cyclicPaths (X : Selector₂) : Rotation → List (List Atom)
 noncomputable def translate? : Constraint → Option (List Disjunction)
   | .orientation X d => some (pairConstraints X (fun a b => orientationRels a b d))
   | .align X d       => some (pairConstraints X (fun a b => alignRels a b d))
-  | .cyclic X r      => some (conjuncts ((endpoints X).toList.map Rel.visible) ++
-                             (cyclicPaths X r).map cyclicDisjunction)
+  | .cyclic X r      => some ((cyclicPaths X r).map cyclicDisjunction)
   | _ => none
 
 /-! ### Satisfaction of the emitted constraints -/
@@ -466,7 +463,7 @@ private lemma cyclicDisjunction_iff (R : Realization) (L : List Atom) (hlen : 2 
 
 theorem cyclic_paths_iff (R : Realization) (X : Selector₂) (rot : Rotation) :
     modelsC R (.cyclic X rot) ↔
-      (∀ a ∈ endpoints X, ∃ b, R a = some b) ∧
+      DefinedOn R (endpoints X) ∧
       ∀ L ∈ cyclicPaths X rot, ∃ k, k < L.length ∧ allPairs_ok R L k := by
   cases rot <;> simp only [modelsC, sat_cyclic, cyclicPaths, List.forall_mem_filter,
     List.forall_mem_map, decide_eq_true_eq]
@@ -475,10 +472,11 @@ lemma cyclic_path_long {X : Selector₂} {rot : Rotation} {L : List Atom}
     (h : L ∈ cyclicPaths X rot) : 2 < L.length := by
   cases rot <;> exact of_decide_eq_true (List.mem_filter.mp h).2
 
-/-- A constraint holds exactly when all the disjunctions it generates hold. -/
+/-- The drawing must supply the input boxes even when the translation emits no comparisons. -/
 theorem translate_iff {R : Realization} {c : Constraint} {us : List Disjunction}
     (hc : translate? c = some us) :
-    (∀ u ∈ us, modelsDisjunction R u) ↔ modelsC R c := by
+    (DefinedOn R (requiredAtoms c) ∧ ∀ u ∈ us, modelsDisjunction R u) ↔ modelsC R c := by
+  refine (and_congr_right fun dom => ?_).trans (and_iff_right_of_imp modelsC.definedOn)
   cases c <;> simp only [translate?, Option.some.injEq, reduceCtorEq] at hc <;> subst us
   case orientation X d =>
     rw [pairConstraints_iff, modelsC, sat_orientation_iff_singletons]
@@ -487,14 +485,15 @@ theorem translate_iff {R : Realization} {c : Constraint} {us : List Disjunction}
     rw [pairConstraints_iff, modelsC, sat_align_iff_singletons]
     exact forall₂_congr fun p _ => alignRels_iff R p.1 p.2 d
   case cyclic X rot =>
-    rw [cyclic_paths_iff, List.forall_mem_append, conjuncts_iff]
-    simp only [List.forall_mem_map, Finset.mem_toList, holds]
-    exact and_congr_right fun _ => forall₂_congr fun L hL =>
+    rw [requiredAtoms] at dom
+    rw [cyclic_paths_iff, and_iff_right dom, List.forall_mem_map]
+    exact forall₂_congr fun L hL =>
       cyclicDisjunction_iff R L (cyclic_path_long hL).le
 
 theorem translate_sound {R : Realization} {q : Constraint} {us : List Disjunction}
-    (hq : translate? q = some us) (h : ∀ u ∈ us, modelsDisjunction R u) : modelsC R q :=
-  (translate_iff hq).mp h
+    (hq : translate? q = some us) (dom : DefinedOn R (requiredAtoms q))
+    (h : ∀ u ∈ us, modelsDisjunction R u) : modelsC R q :=
+  (translate_iff hq).mp ⟨dom, h⟩
 
 /-- Translate a sequence of source constraints in the supplied order. -/
 noncomputable def translateProgram? : List Constraint → Option (List Disjunction)
@@ -504,7 +503,8 @@ noncomputable def translateProgram? : List Constraint → Option (List Disjuncti
 /-- A program and its translation are satisfied by the same realizations. -/
 theorem translateProgram_iff {qs : List Constraint} {ds : List Disjunction}
     (ht : translateProgram? qs = some ds) {R : Realization} :
-    (∀ d ∈ ds, modelsDisjunction R d) ↔ modelsP R qs.toFinset := by
+    ((∀ q ∈ qs, DefinedOn R (requiredAtoms q)) ∧ ∀ d ∈ ds, modelsDisjunction R d) ↔
+      modelsP R qs.toFinset := by
   simp only [modelsP, List.mem_toFinset]
   induction qs generalizing ds with
   | nil =>
@@ -515,18 +515,21 @@ theorem translateProgram_iff {qs : List Constraint} {ds : List Disjunction}
     cases hq : translate? q <;> cases hqs : translateProgram? qs <;>
       simp [translateProgram?, hq, hqs] at ht
     subst ds
-    rw [List.forall_mem_append, List.forall_mem_cons, translate_iff hq, ih hqs]
+    rw [List.forall_mem_append, List.forall_mem_cons, List.forall_mem_cons, and_and_and_comm,
+      translate_iff hq, ih hqs]
 
-/-- A realization satisfying the emitted constraints satisfies the source program. -/
+/-- A drawing with the required boxes and comparisons satisfies the source program. -/
 theorem translateProgram_sound {qs : List Constraint} {ds : List Disjunction}
-    (ht : translateProgram? qs = some ds) {R : Realization} (h : ∀ d ∈ ds, modelsDisjunction R d) :
-    modelsP R qs.toFinset :=
-  (translateProgram_iff ht).mp h
+    (ht : translateProgram? qs = some ds) {R : Realization}
+    (dom : ∀ q ∈ qs, DefinedOn R (requiredAtoms q))
+    (h : ∀ d ∈ ds, modelsDisjunction R d) : modelsP R qs.toFinset :=
+  (translateProgram_iff ht).mp ⟨dom, h⟩
 
 /-- Translating a program of positional constraints preserves its denotation. -/
 theorem denotes_eq_translated {qs : List Constraint} {ds : List Disjunction}
     (ht : translateProgram? qs = some ds) :
-    denotes qs.toFinset = {R | R ∈ WF ∧ ∀ d ∈ ds, modelsDisjunction R d} := by
+    denotes qs.toFinset = {R | R ∈ WF ∧ (∀ q ∈ qs, DefinedOn R (requiredAtoms q)) ∧
+      ∀ d ∈ ds, modelsDisjunction R d} := by
   ext R
   exact and_congr_right fun _ => (translateProgram_iff ht).symm
 
@@ -543,18 +546,19 @@ theorem kept_disjunction_satisfied {K : Finset Rel} {u : Disjunction} (hu : Kept
   let ⟨alt, halt, hsub⟩ := hu
   ⟨alt, halt, fun r hr => hR.2 r (hsub hr)⟩
 
-/-- Retaining a full alternative for each disjunction suffices to satisfy the constraint. -/
+/-- Given the input boxes, retaining one alternative per disjunction satisfies the rule. -/
 theorem kept_constraint_satisfied {K : Finset Rel} {q : Constraint} {us : List Disjunction}
     (hsrc : translate? q = some us) (hq : ∀ u ∈ us, Kept K u) {R : Realization}
-    (hR : R ∈ relDenotes K) : modelsC R q :=
-  translate_sound hsrc (fun u hu => kept_disjunction_satisfied (hq u hu) hR)
+    (hR : R ∈ relDenotes K) (dom : DefinedOn R (requiredAtoms q)) : modelsC R q :=
+  translate_sound hsrc dom (fun u hu => kept_disjunction_satisfied (hq u hu) hR)
 
 theorem violated_has_dropped_disjunction {K : Finset Rel} {q : Constraint}
     {us : List Disjunction} (hsrc : translate? q = some us) {R : Realization}
-    (hR : R ∈ relDenotes K) (hViol : ¬ modelsC R q) : ∃ u ∈ us, ¬ Kept K u := by
+    (hR : R ∈ relDenotes K) (dom : DefinedOn R (requiredAtoms q))
+    (hViol : ¬ modelsC R q) : ∃ u ∈ us, ¬ Kept K u := by
   by_contra hNo
   push_neg at hNo
-  exact hViol (kept_constraint_satisfied hsrc hNo hR)
+  exact hViol (kept_constraint_satisfied hsrc hNo hR dom)
 
 --------------------------------------------------------------------------------
 -- 5. Examples
